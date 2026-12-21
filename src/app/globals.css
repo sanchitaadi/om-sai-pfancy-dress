@@ -1,0 +1,117 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-peacock-950: #04141a;
+  --color-peacock-900: #071e26;
+  --color-peacock-800: #0b2e3b;
+  --color-peacock-700: #114b5f;
+  --color-peacock-600: #1b6b82;
+  --color-peacock-100: #d9eef4;
+
+  --color-marigold-600: #b97209;
+  --color-marigold-500: #e89b1c;
+  --color-marigold-400: #f5b731;
+  --color-marigold-300: #f8ce6b;
+  --color-marigold-200: #fbe09b;
+  --color-marigold-100: #fdf0cf;
+
+  --color-rani-700: #8a1247;
+  --color-rani-600: #c91f69;
+  --color-rani-500: #e63983;
+  --color-rani-100: #fbe2ee;
+
+  --color-ivory-50: #fdfaf3;
+  --color-ivory-100: #fbf7ee;
+  --color-ivory-200: #f4ecdc;
+  --color-ivory-300: #e6dbc7;
+
+  --font-display: var(--font-fraunces), Georgia, serif;
+  --font-sans: var(--font-jakarta), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+}
+
+:root {
+  --background: #fbf7ee;
+  --foreground: #182026;
+}
+
+html {
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--background);
+  color: var(--foreground);
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Velvet curtain pleat shading */
+.velvet-pleats {
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.04) 0px,
+    rgba(255, 255, 255, 0.04) 14px,
+    rgba(0, 0, 0, 0.28) 28px,
+    rgba(7, 30, 38, 0.1) 42px
+  );
+}
+
+/* Brocade gold border motif */
+.gold-trim-line {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    #b97209 15%,
+    #f5b731 50%,
+    #b97209 85%,
+    transparent 100%
+  );
+}
+
+/* Reduced motion safety */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Print styles for A4 / PDF Invoices */
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  .print-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
+}
