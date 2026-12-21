@@ -137,7 +137,7 @@ ALTER TABLE public.rate_limit_buckets FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS profiles_select ON public.profiles;
 CREATE POLICY profiles_select ON public.profiles
   FOR SELECT TO authenticated
-  USING (id = auth.uid() OR public.is_owner() OR public.is_staff_or_owner());
+  USING (id = (SELECT auth.uid()) OR public.is_staff_or_owner());
 
 DROP POLICY IF EXISTS profiles_insert_owner ON public.profiles;
 CREATE POLICY profiles_insert_owner ON public.profiles
@@ -153,7 +153,7 @@ CREATE POLICY profiles_update_owner ON public.profiles
 DROP POLICY IF EXISTS profiles_delete_owner ON public.profiles;
 CREATE POLICY profiles_delete_owner ON public.profiles
   FOR DELETE TO authenticated
-  USING (public.is_owner() AND id <> auth.uid());
+  USING (public.is_owner() AND id <> (SELECT auth.uid()));
 
 -- SHOP SETTINGS
 DROP POLICY IF EXISTS shop_settings_select ON public.shop_settings;
@@ -261,17 +261,28 @@ CREATE POLICY order_payments_insert ON public.order_payments
   FOR INSERT TO authenticated
   WITH CHECK (public.is_staff_or_owner());
 
--- TRACKING LINKS (Staff can SELECT; ONLY Owner can revoke/update/delete directly)
+-- TRACKING LINKS (Staff can SELECT; ONLY Owner can insert/update/delete directly)
 DROP POLICY IF EXISTS tracking_links_select ON public.tracking_links;
 CREATE POLICY tracking_links_select ON public.tracking_links
   FOR SELECT TO authenticated
   USING (public.is_staff_or_owner());
 
 DROP POLICY IF EXISTS tracking_links_owner_manage ON public.tracking_links;
-CREATE POLICY tracking_links_owner_manage ON public.tracking_links
-  FOR ALL TO authenticated
+DROP POLICY IF EXISTS tracking_links_owner_insert ON public.tracking_links;
+CREATE POLICY tracking_links_owner_insert ON public.tracking_links
+  FOR INSERT TO authenticated
+  WITH CHECK (public.is_owner());
+
+DROP POLICY IF EXISTS tracking_links_owner_update ON public.tracking_links;
+CREATE POLICY tracking_links_owner_update ON public.tracking_links
+  FOR UPDATE TO authenticated
   USING (public.is_owner())
   WITH CHECK (public.is_owner());
+
+DROP POLICY IF EXISTS tracking_links_owner_delete ON public.tracking_links;
+CREATE POLICY tracking_links_owner_delete ON public.tracking_links
+  FOR DELETE TO authenticated
+  USING (public.is_owner());
 
 -- TRACKING VISITS
 DROP POLICY IF EXISTS tracking_visits_select ON public.tracking_visits;
@@ -1126,6 +1137,31 @@ AS $$
   ORDER BY created_at DESC
   LIMIT 8;
 $$;
+
+-- Explicit Table & Function Grants (Least Privilege)
+REVOKE ALL ON public.rate_limit_buckets FROM anon, authenticated;
+REVOKE ALL ON public.profiles, public.shop_settings, public.costumes, public.stock_movements,
+  public.orders, public.order_items, public.order_status_history, public.order_payments,
+  public.tracking_links, public.tracking_visits, public.dashboard_notifications FROM anon;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.profiles, public.shop_settings, public.costumes,
+  public.stock_movements, public.orders, public.order_items, public.order_status_history,
+  public.order_payments, public.tracking_links, public.tracking_visits, public.dashboard_notifications
+  TO authenticated;
+GRANT USAGE, SELECT ON SEQUENCE public.order_number_seq TO authenticated;
+
+REVOKE ALL ON FUNCTION public.current_user_role() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.current_user_role() TO authenticated;
+REVOKE ALL ON FUNCTION public.is_active_user() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.is_active_user() TO authenticated;
+REVOKE ALL ON FUNCTION public.is_owner() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.is_owner() TO authenticated;
+REVOKE ALL ON FUNCTION public.is_staff_or_owner() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.is_staff_or_owner() TO authenticated;
+REVOKE ALL ON FUNCTION public.generate_tracking_token() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.generate_tracking_token() TO authenticated;
+REVOKE ALL ON FUNCTION public.hash_token(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.hash_token(text) TO authenticated;
 
 -- Explicit RPC Execute Grants
 REVOKE ALL ON FUNCTION public.get_costume_availability(date, date, uuid) FROM PUBLIC;

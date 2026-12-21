@@ -2,8 +2,8 @@
 -- Om Sai Fancy Dress - Migration 001: Core Schema, Enums, Constraints & Indexes
 -- ============================================================================
 
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-CREATE EXTENSION IF NOT EXISTS btree_gist;
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
+CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA extensions;
 
 -- ----------------------------------------------------------------------------
 -- Custom Enums
@@ -101,6 +101,7 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 CREATE OR REPLACE FUNCTION public.set_updated_at()
 RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = public
 AS $$
 BEGIN
   NEW.updated_at = now();
@@ -196,6 +197,7 @@ CREATE SEQUENCE IF NOT EXISTS public.order_number_seq START 1001;
 CREATE OR REPLACE FUNCTION public.generate_order_number()
 RETURNS text
 LANGUAGE plpgsql
+SET search_path = public
 AS $$
 DECLARE
   seq_val bigint;
@@ -412,6 +414,7 @@ RETURNS TABLE (
 )
 LANGUAGE plpgsql
 IMMUTABLE
+SET search_path = public
 AS $$
 DECLARE
   v_collected numeric(10, 2);

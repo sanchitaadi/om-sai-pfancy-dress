@@ -21,7 +21,8 @@ Open **Supabase → SQL Editor** and execute the migration files in order:
 1. `supabase/migrations/001_schema.sql` — Tables, enums, constraints, GiST date-range indexes, order number sequence, and financial settlement function.
 2. `supabase/migrations/002_rls_and_functions.sql` — `FORCE ROW LEVEL SECURITY` on all 12 tables, Owner/Staff policies, concurrency-locked `create_order_atomic` RPC, status state machine RPC, non-PII public tracking RPC, bot-safe visit logging RPC, and Postgres rate limiter.
 3. `supabase/migrations/003_realtime_and_storage.sql` — Adds `dashboard_notifications` and `tracking_links` to `supabase_realtime`, creates the `costume-photos` storage bucket (5 MB limit, JPEG/PNG/WebP), and enforces staff/owner Storage RLS policies.
-4. *(Optional)* `supabase/migrations/004_seed.sql` — Loads 10 authentic fancy dress costumes and 5 sample orders across every lifecycle status.
+4. `supabase/migrations/005_security_hardening.sql` — Moves internal RLS helpers to a non-exposed `private` schema, switches authenticated RPCs to `SECURITY INVOKER`, locks server-only public tracking/rate-limit RPCs to `service_role`, and indexes all foreign keys (0 Supabase Security Advisor warnings).
+5. *(Optional)* `supabase/migrations/004_seed.sql` — Loads 10 authentic fancy dress costumes and 5 sample orders across every lifecycle status.
 
 ---
 

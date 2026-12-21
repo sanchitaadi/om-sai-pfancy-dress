@@ -5,7 +5,11 @@ import {
   localDb,
   verifyDevSessionToken,
 } from "./lib/local-store";
-import { isLocalPreviewMode, isSupabaseConfigured } from "./lib/supabase/config";
+import {
+  getSupabasePublishableKey,
+  isLocalPreviewMode,
+  isSupabaseConfigured,
+} from "./lib/supabase/config";
 
 const OWNER_ONLY_PREFIXES = [
   "/admin/users",
@@ -37,7 +41,7 @@ export async function proxy(request: NextRequest) {
 
     const supabase = createServerClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      getSupabasePublishableKey(),
       {
         cookies: {
           getAll() {

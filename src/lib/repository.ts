@@ -36,8 +36,9 @@ export const repo = {
   // ---------------- SHOP SETTINGS ----------------
   async getShopSettings(): Promise<ShopSettings> {
     if (isSupabaseConfigured()) {
-      const supabase = await createSupabaseServerClient();
-      const { data, error } = await supabase!
+      const client =
+        createSupabaseAdminClient() ?? (await createSupabaseServerClient());
+      const { data, error } = await client!
         .from("shop_settings")
         .select("*")
         .eq("id", 1)
