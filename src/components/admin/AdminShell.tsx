@@ -18,6 +18,7 @@ import {
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { PwaInstallButton } from "@/components/pwa/PwaSupport";
 import { formatDateTimeDisplay } from "@/lib/constants";
 import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
 import type { DashboardNotification, Profile } from "@/lib/types";
@@ -213,6 +214,7 @@ export function AdminShell({
       </nav>
 
       <div className="border-t border-white/10 p-4">
+        <PwaInstallButton variant="sidebar" />
         <Link
           href="/"
           target="_blank"

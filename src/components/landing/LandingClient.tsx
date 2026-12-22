@@ -20,6 +20,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { PwaInstallButton } from "@/components/pwa/PwaSupport";
 import {
   COSTUME_CATEGORIES,
   formatINR,
@@ -212,6 +213,7 @@ export function LandingClient({ settings, showcaseCostumes }: Props) {
           </nav>
 
           <div className="flex items-center gap-2">
+            <PwaInstallButton variant="navbar" />
             <a
               href={whatsappInquiryUrl}
               target="_blank"
