@@ -35,7 +35,28 @@ import { VelvetCurtains } from "./VelvetCurtains";
 
 const CostumeRail3D = dynamic(
   () => import("./CostumeRail3D").then((m) => m.CostumeRail3D),
-  { ssr: false }
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-full w-full flex-col items-center justify-center gap-4 px-6">
+        <div className="relative w-3/4 max-w-xl">
+          <div className="h-1.5 w-full animate-pulse rounded-full bg-gradient-to-r from-marigold-600 via-marigold-300 to-marigold-600 opacity-75" />
+          <div className="mt-5 grid grid-cols-6 gap-3 opacity-35">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div
+                key={i}
+                className="h-32 animate-pulse rounded-2xl bg-gradient-to-b from-peacock-700/60 to-rani-700/40"
+                style={{ animationDelay: `${i * 90}ms` }}
+              />
+            ))}
+          </div>
+        </div>
+        <span className="text-xs font-medium tracking-wide text-marigold-300/85">
+          Illuminating the 3D wardrobe rail...
+        </span>
+      </div>
+    ),
+  }
 );
 
 interface Props {

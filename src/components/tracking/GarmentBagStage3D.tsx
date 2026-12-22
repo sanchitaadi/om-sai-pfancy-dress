@@ -1,7 +1,8 @@
 "use client";
 
+import { Environment, Lightformer, Sparkles } from "@react-three/drei";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
 const STOP_X = [-3.0, -1.8, -0.6, 0.6, 1.8, 3.0];
@@ -11,21 +12,106 @@ function seededUnit(seed: number): number {
   return x - Math.floor(x);
 }
 
-function DeliveryConfetti({ active, originX }: { active: boolean; originX: number }) {
+function makeVelvetBagTexture(isCancelled: boolean): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d")!;
+
+  const grad = ctx.createLinearGradient(0, 0, 256, 256);
+  if (isCancelled) {
+    grad.addColorStop(0, "#6E1835");
+    grad.addColorStop(1, "#3E0A1D");
+  } else {
+    grad.addColorStop(0, "#124D61");
+    grad.addColorStop(0.5, "#0B2E3B");
+    grad.addColorStop(1, "#071E26");
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Delicate quilted brocade diamond stitching
+  ctx.strokeStyle = "rgba(248, 206, 107, 0.14)";
+  ctx.lineWidth = 1.5;
+  for (let y = -256; y < 512; y += 32) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(256, y + 256);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(256, y);
+    ctx.lineTo(0, y + 256);
+    ctx.stroke();
+  }
+
+  // Tiny gold corner sparkle dots at diamond intersections
+  ctx.fillStyle = "rgba(245, 183, 49, 0.25)";
+  for (let y = 16; y < 256; y += 32) {
+    for (let x = 16; x < 256; x += 32) {
+      ctx.beginPath();
+      ctx.arc(x, y, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createSculptedGarmentBagGeometry(): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  // Classic boutique sloped-shoulder garment carrier silhouette
+  shape.moveTo(-0.42, -0.58);
+  shape.lineTo(0.42, -0.58);
+  shape.quadraticCurveTo(0.47, -0.58, 0.47, -0.51);
+  shape.lineTo(0.47, 0.26);
+  shape.quadraticCurveTo(0.47, 0.34, 0.39, 0.38);
+  shape.lineTo(0.11, 0.54);
+  shape.quadraticCurveTo(0, 0.58, -0.11, 0.54);
+  shape.lineTo(-0.39, 0.38);
+  shape.quadraticCurveTo(-0.47, 0.34, -0.47, 0.26);
+  shape.lineTo(-0.47, -0.51);
+  shape.quadraticCurveTo(-0.47, -0.58, -0.42, -0.58);
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.16,
+    bevelEnabled: true,
+    bevelThickness: 0.055,
+    bevelSize: 0.04,
+    bevelSegments: 5,
+    curveSegments: 14,
+  });
+  geo.center();
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function DeliveryConfetti({
+  active,
+  originX,
+  burstKey,
+}: {
+  active: boolean;
+  originX: number;
+  burstKey: number;
+}) {
   const meshRef = useRef<THREE.InstancedMesh>(null);
   const startTimeRef = useRef<number | null>(null);
+  const lastBurstRef = useRef<number>(burstKey);
   const dummy = useMemo(() => new THREE.Object3D(), []);
 
   const particles = useMemo(() => {
-    const palette = ["#F5B731", "#E63983", "#FBF7EE", "#1B6B82", "#E89B1C"];
-    return Array.from({ length: 44 }, (_, i) => ({
-      vx: (seededUnit(i + 1) - 0.5) * 3.4,
-      vy: 1.8 + seededUnit(i + 101) * 2.4,
-      vz: (seededUnit(i + 201) - 0.5) * 1.4,
+    const palette = ["#F8CE6B", "#F5B731", "#E63983", "#FBF7EE", "#22A3B8", "#C91F69"];
+    return Array.from({ length: 56 }, (_, i) => ({
+      vx: (seededUnit(i + 1) - 0.5) * 4.2,
+      vy: 1.9 + seededUnit(i + 101) * 2.7,
+      vz: (seededUnit(i + 201) - 0.5) * 1.6,
       rx: seededUnit(i + 301) * Math.PI,
       ry: seededUnit(i + 401) * Math.PI,
-      spin: (seededUnit(i + 501) - 0.5) * 8,
-      scale: 0.05 + seededUnit(i + 601) * 0.05,
+      spin: (seededUnit(i + 501) - 0.5) * 9,
+      scale: 0.055 + seededUnit(i + 601) * 0.055,
       color: new THREE.Color(palette[i % palette.length]),
     }));
   }, []);
@@ -40,6 +126,11 @@ function DeliveryConfetti({ active, originX }: { active: boolean; originX: numbe
       return;
     }
 
+    if (lastBurstRef.current !== burstKey) {
+      lastBurstRef.current = burstKey;
+      startTimeRef.current = null;
+    }
+
     if (startTimeRef.current === null) {
       startTimeRef.current = state.clock.elapsedTime;
       particles.forEach((p, idx) => mesh.setColorAt(idx, p.color));
@@ -47,21 +138,22 @@ function DeliveryConfetti({ active, originX }: { active: boolean; originX: numbe
     }
 
     const t = state.clock.elapsedTime - startTimeRef.current;
-    if (t > 2.9) {
+    if (t > 3.1) {
       mesh.visible = false;
       return;
     }
 
     mesh.visible = true;
-    const fade = Math.max(0, 1 - Math.max(0, (t - 1.9) / 1.0));
+    const fade = Math.max(0, 1 - Math.max(0, (t - 2.0) / 1.1));
 
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
-      const x = originX + p.vx * t * 0.65;
-      const y = 0.25 + p.vy * t - 0.5 * 3.6 * t * t;
-      const z = 0.35 + p.vz * t;
+      const flutter = Math.sin(t * 7 + i) * 0.14;
+      const x = originX + p.vx * t * 0.65 + flutter * t * 0.35;
+      const y = 0.28 + p.vy * t - 0.5 * 3.5 * t * t;
+      const z = 0.38 + p.vz * t;
       dummy.position.set(x, y, z);
-      dummy.rotation.set(p.rx + p.spin * t, p.ry + p.spin * 0.7 * t, 0);
+      dummy.rotation.set(p.rx + p.spin * t, p.ry + p.spin * 0.75 * t, 0);
       dummy.scale.setScalar(p.scale * fade);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
@@ -71,11 +163,11 @@ function DeliveryConfetti({ active, originX }: { active: boolean; originX: numbe
 
   return (
     <instancedMesh ref={meshRef} args={[undefined, undefined, particles.length]} visible={false}>
-      <planeGeometry args={[1, 0.55]} />
+      <planeGeometry args={[1, 0.58]} />
       <meshStandardMaterial
         side={THREE.DoubleSide}
-        roughness={0.35}
-        metalness={0.25}
+        roughness={0.3}
+        metalness={0.35}
       />
     </instancedMesh>
   );
@@ -85,139 +177,228 @@ function GarmentBagParcel({
   stepIndex,
   isDelivered,
   isCancelled,
+  burstKey,
 }: {
   stepIndex: number;
   isDelivered: boolean;
   isCancelled: boolean;
+  burstKey: number;
 }) {
   const clamped = Math.max(0, Math.min(STOP_X.length - 1, stepIndex));
   const targetX = STOP_X[clamped];
 
   const carriageRef = useRef<THREE.Group>(null);
   const bagPivotRef = useRef<THREE.Group>(null);
+  const followLightRef = useRef<THREE.PointLight>(null);
+  const activeHaloRef = useRef<THREE.Mesh>(null);
   const posXRef = useRef(STOP_X[0]);
   const velXRef = useRef(0);
+
+  const bagGeo = useMemo(() => createSculptedGarmentBagGeometry(), []);
+  const bagTexture = useMemo(() => makeVelvetBagTexture(isCancelled), [isCancelled]);
+
+  useEffect(() => {
+    return () => {
+      bagGeo.dispose();
+      bagTexture.dispose();
+    };
+  }, [bagGeo, bagTexture]);
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
     const diff = targetX - posXRef.current;
-    velXRef.current = (velXRef.current + diff * 14 * dt) * Math.exp(-5.5 * dt);
-    posXRef.current += velXRef.current * dt * 2.2;
+    velXRef.current = (velXRef.current + diff * 13 * dt) * Math.exp(-5.0 * dt);
+    posXRef.current += velXRef.current * dt * 2.1;
 
     if (carriageRef.current) {
       carriageRef.current.position.x = posXRef.current;
     }
+    if (followLightRef.current) {
+      followLightRef.current.position.x = posXRef.current;
+    }
     if (bagPivotRef.current) {
-      const idleSway = Math.sin(state.clock.elapsedTime * 2.1) * 0.045;
-      const motionLag = THREE.MathUtils.clamp(-velXRef.current * 0.28, -0.35, 0.35);
+      const idleSway = Math.sin(state.clock.elapsedTime * 1.9) * 0.042;
+      const motionLag = THREE.MathUtils.clamp(-velXRef.current * 0.3, -0.36, 0.36);
       bagPivotRef.current.rotation.z = idleSway + motionLag;
-      bagPivotRef.current.rotation.y = Math.sin(state.clock.elapsedTime * 1.1) * 0.14;
+      bagPivotRef.current.rotation.y = Math.sin(state.clock.elapsedTime * 1.05) * 0.16;
+    }
+    if (activeHaloRef.current) {
+      const pulse = 1 + Math.sin(state.clock.elapsedTime * 3.4) * 0.16;
+      activeHaloRef.current.scale.setScalar(pulse);
     }
   });
 
+  // Illuminated progress rail segment width from STOP_X[0] to active stop
+  const progressLen = Math.max(0.05, targetX - STOP_X[0]);
+  const progressCenter = STOP_X[0] + progressLen / 2;
+
   return (
     <group>
-      {/* Brass Wardrobe Rail Track */}
-      <mesh position={[0, 0.92, 0]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.045, 0.045, 7.2, 20]} />
-        <meshStandardMaterial color="#E89B1C" metalness={0.78} roughness={0.24} />
+      {/* Dynamic Warm Golden Spotlight Tracking the Garment Bag */}
+      <pointLight
+        ref={followLightRef}
+        position={[targetX, 1.5, 2.2]}
+        intensity={2.8}
+        distance={6.5}
+        color="#FFD88A"
+      />
+
+      {/* Ambient Floating Golden Sparkles */}
+      <Sparkles
+        count={28}
+        scale={[7.5, 2.6, 2.0]}
+        size={1.9}
+        speed={0.26}
+        opacity={0.5}
+        color="#F8CE6B"
+        position={[0, 0.15, 0.3]}
+      />
+
+      {/* Base Brass Wardrobe Track Rail */}
+      <mesh position={[0, 0.96, 0]} rotation={[0, 0, Math.PI / 2]}>
+        <cylinderGeometry args={[0.042, 0.042, 7.3, 24]} />
+        <meshStandardMaterial color="#8E6015" metalness={0.82} roughness={0.32} />
       </mesh>
 
-      {/* Brass End Finials */}
-      {[-3.62, 3.62].map((x) => (
-        <mesh key={x} position={[x, 0.92, 0]}>
-          <sphereGeometry args={[0.09, 16, 16]} />
-          <meshStandardMaterial color="#F5B731" metalness={0.82} roughness={0.2} />
+      {/* Illuminated Completed Progress Glow Sleeve on Rail */}
+      {!isCancelled && clamped > 0 && (
+        <mesh position={[progressCenter, 0.96, 0]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[0.052, 0.052, progressLen, 20]} />
+          <meshStandardMaterial
+            color="#F8CE6B"
+            emissive="#E89B1C"
+            emissiveIntensity={0.65}
+            metalness={0.9}
+            roughness={0.16}
+          />
         </mesh>
+      )}
+
+      {/* Ornate Brass End Finials */}
+      {[-3.68, 3.68].map((x) => (
+        <group key={x} position={[x, 0.96, 0]}>
+          <mesh>
+            <sphereGeometry args={[0.095, 18, 18]} />
+            <meshStandardMaterial color="#F8CE6B" metalness={0.94} roughness={0.14} />
+          </mesh>
+          <mesh position={[x < 0 ? 0.11 : -0.11, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
+            <torusGeometry args={[0.065, 0.016, 10, 20]} />
+            <meshStandardMaterial color="#E89B1C" metalness={0.9} roughness={0.2} />
+          </mesh>
+        </group>
       ))}
 
-      {/* 6 Milestone Stop Beads on the Rail */}
+      {/* 6 Sculpted Milestone Medallions on the Rail */}
       {STOP_X.map((x, idx) => {
         const reached = !isCancelled && idx <= clamped;
         const active = !isCancelled && idx === clamped;
         return (
-          <group key={x} position={[x, 0.92, 0]}>
+          <group key={x} position={[x, 0.96, 0]}>
             <mesh>
-              <torusGeometry args={[active ? 0.11 : 0.075, 0.025, 12, 24]} />
+              <torusGeometry args={[active ? 0.115 : 0.078, 0.025, 14, 24]} />
               <meshStandardMaterial
-                color={active ? "#F5B731" : reached ? "#E63983" : "#2D5564"}
-                emissive={active ? "#E89B1C" : "#000000"}
-                emissiveIntensity={active ? 0.65 : 0}
-                metalness={0.65}
-                roughness={0.25}
+                color={active ? "#F8CE6B" : reached ? "#E63983" : "#1C4957"}
+                emissive={active ? "#F5B731" : reached ? "#C91F69" : "#000000"}
+                emissiveIntensity={active ? 0.9 : reached ? 0.35 : 0}
+                metalness={0.82}
+                roughness={0.2}
               />
             </mesh>
+            {active && (
+              <mesh ref={activeHaloRef}>
+                <ringGeometry args={[0.14, 0.18, 24]} />
+                <meshBasicMaterial
+                  color="#F8CE6B"
+                  transparent
+                  opacity={0.45}
+                  side={THREE.DoubleSide}
+                />
+              </mesh>
+            )}
           </group>
         );
       })}
 
-      {/* Travelling Garment Bag Carriage */}
-      <group ref={carriageRef} position={[STOP_X[0], 0.92, 0]}>
+      {/* Travelling Sculpted Boutique Velvet Garment Bag */}
+      <group ref={carriageRef} position={[STOP_X[0], 0.96, 0]}>
         {/* Brass Hook Ring */}
-        <mesh position={[0, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
-          <torusGeometry args={[0.095, 0.024, 12, 20]} />
-          <meshStandardMaterial color="#F5B731" metalness={0.85} roughness={0.2} />
+        <mesh rotation={[0, Math.PI / 2, 0]}>
+          <torusGeometry args={[0.1, 0.024, 14, 24]} />
+          <meshStandardMaterial color="#F8CE6B" metalness={0.95} roughness={0.14} />
         </mesh>
 
-        <group ref={bagPivotRef} position={[0, -0.08, 0]}>
-          {/* Hanger Hook Stem */}
+        <group ref={bagPivotRef} position={[0, -0.07, 0]}>
+          {/* Curved Brass Hook Neck */}
           <mesh position={[0, -0.09, 0]}>
-            <cylinderGeometry args={[0.018, 0.018, 0.18, 10]} />
-            <meshStandardMaterial color="#E89B1C" metalness={0.8} roughness={0.25} />
+            <cylinderGeometry args={[0.018, 0.018, 0.17, 12]} />
+            <meshStandardMaterial color="#F5B731" metalness={0.92} roughness={0.18} />
           </mesh>
 
-          {/* Sloped Garment Bag Shoulders */}
-          <mesh position={[0, -0.27, 0]} scale={[1.15, 0.48, 0.36]}>
-            <coneGeometry args={[0.52, 0.55, 4]} />
+          {/* Sculpted Cushioned Velvet Carrier Body */}
+          <mesh position={[0, -0.74, 0]} geometry={bagGeo}>
             <meshStandardMaterial
-              color={isCancelled ? "#7A1D3D" : "#114B5F"}
-              roughness={0.68}
-              metalness={0.08}
+              map={bagTexture}
+              roughness={0.58}
+              metalness={0.14}
             />
           </mesh>
 
-          {/* Main Velvet Garment Bag Body */}
-          <mesh position={[0, -0.82, 0]}>
-            <boxGeometry args={[0.84, 0.96, 0.24]} />
-            <meshStandardMaterial
-              color={isCancelled ? "#6B1A34" : "#0B2E3B"}
-              roughness={0.72}
-              metalness={0.08}
-            />
-          </mesh>
-
-          {/* Rani Pink Festive Silk Trim Band */}
-          <mesh position={[0, -1.16, 0.005]}>
-            <boxGeometry args={[0.855, 0.16, 0.245]} />
+          {/* Rani Pink Festive Silk Trim Band + Double Gold Piping */}
+          <mesh position={[0, -1.12, 0]}>
+            <boxGeometry args={[1.03, 0.16, 0.28]} />
             <meshStandardMaterial
               color="#C91F69"
-              roughness={0.45}
-              metalness={0.18}
+              emissive="#8A1247"
+              emissiveIntensity={0.22}
+              roughness={0.4}
+              metalness={0.22}
             />
           </mesh>
+          {[-1.035, -1.205].map((py) => (
+            <mesh key={py} position={[0, py, 0]}>
+              <boxGeometry args={[1.038, 0.022, 0.286]} />
+              <meshStandardMaterial color="#F8CE6B" metalness={0.92} roughness={0.18} />
+            </mesh>
+          ))}
 
-          {/* Gold Vertical Zipper Track */}
-          <mesh position={[0, -0.82, 0.125]}>
-            <boxGeometry args={[0.032, 0.94, 0.014]} />
-            <meshStandardMaterial color="#F5B731" metalness={0.82} roughness={0.22} />
+          {/* Gleaming Gold Vertical Zipper Track + Brass Zipper Pull */}
+          <mesh position={[0, -0.72, 0.138]}>
+            <boxGeometry args={[0.036, 1.06, 0.016]} />
+            <meshStandardMaterial color="#F8CE6B" metalness={0.92} roughness={0.18} />
+          </mesh>
+          <mesh position={[0, -0.34, 0.155]}>
+            <boxGeometry args={[0.056, 0.09, 0.022]} />
+            <meshStandardMaterial color="#F5B731" metalness={0.95} roughness={0.14} />
           </mesh>
 
-          {/* Ivory Order Tag Card */}
-          <mesh position={[0.21, -0.58, 0.132]} rotation={[0, 0, -0.08]}>
-            <boxGeometry args={[0.24, 0.15, 0.012]} />
-            <meshStandardMaterial color="#FBF7EE" roughness={0.6} />
-          </mesh>
-
-          {/* Marigold Tag Seal */}
-          <mesh position={[0.14, -0.58, 0.14]}>
-            <cylinderGeometry args={[0.028, 0.028, 0.01, 14]} />
-            <meshStandardMaterial color="#E89B1C" metalness={0.6} roughness={0.3} />
-          </mesh>
+          {/* Hanging Cream & Gold Om Sai Silk Luggage Tag */}
+          <group position={[0.26, -0.52, 0.155]} rotation={[0, 0, -0.1]}>
+            <mesh>
+              <boxGeometry args={[0.27, 0.18, 0.016]} />
+              <meshStandardMaterial color="#FBF7EE" roughness={0.55} />
+            </mesh>
+            <mesh position={[0, 0, 0.01]}>
+              <boxGeometry args={[0.23, 0.14, 0.004]} />
+              <meshStandardMaterial color="#F4ECDC" roughness={0.65} />
+            </mesh>
+            <mesh position={[-0.07, 0.01, 0.014]}>
+              <cylinderGeometry args={[0.026, 0.026, 0.01, 14]} />
+              <meshStandardMaterial color="#E89B1C" metalness={0.82} roughness={0.2} />
+            </mesh>
+            <mesh position={[0.035, 0.02, 0.014]}>
+              <boxGeometry args={[0.11, 0.018, 0.005]} />
+              <meshStandardMaterial color="#0B2E3B" roughness={0.5} />
+            </mesh>
+            <mesh position={[0.035, -0.02, 0.014]}>
+              <boxGeometry args={[0.085, 0.014, 0.005]} />
+              <meshStandardMaterial color="#C91F69" roughness={0.5} />
+            </mesh>
+          </group>
         </group>
       </group>
 
-      {/* Short Delivery Celebration Burst */}
-      <DeliveryConfetti active={isDelivered} originX={targetX} />
+      {/* Festive Delivery Confetti Burst */}
+      <DeliveryConfetti active={isDelivered} originX={targetX} burstKey={burstKey} />
     </group>
   );
 }
@@ -227,27 +408,64 @@ export function GarmentBagStage3D({
   isDelivered,
   isCancelled,
   inView,
+  burstKey = 0,
 }: {
   stepIndex: number;
   isDelivered: boolean;
   isCancelled: boolean;
   inView: boolean;
+  burstKey?: number;
 }) {
   return (
     <Canvas
       dpr={[1, 1.5]}
       frameloop={inView ? "always" : "never"}
-      camera={{ position: [0, 0.05, 5.2], fov: 34 }}
-      gl={{ antialias: true, powerPreference: "high-performance", alpha: true }}
+      camera={{ position: [0, 0.08, 5.15], fov: 34 }}
+      gl={{
+        antialias: true,
+        powerPreference: "high-performance",
+        alpha: true,
+        toneMapping: THREE.ACESFilmicToneMapping,
+        toneMappingExposure: 1.15,
+      }}
     >
-      <ambientLight intensity={0.75} color="#fff5e4" />
-      <directionalLight position={[3, 4, 5]} intensity={1.45} color="#ffd99a" />
-      <pointLight position={[-3.2, 2, 2.5]} intensity={1.1} color="#e63983" />
-      <pointLight position={[2.8, -1, 2.5]} intensity={0.9} color="#1d6f8a" />
+      <Environment resolution={128} frames={1}>
+        <Lightformer
+          form="rect"
+          intensity={2.4}
+          color="#FFE3A8"
+          scale={[10, 3, 1]}
+          position={[0, 4, 4]}
+          rotation={[Math.PI / 4, 0, 0]}
+        />
+        <Lightformer
+          form="ring"
+          intensity={1.6}
+          color="#E63983"
+          scale={4}
+          position={[-5, 2, 2]}
+          rotation={[0, Math.PI / 3, 0]}
+        />
+        <Lightformer
+          form="ring"
+          intensity={1.4}
+          color="#1D8BA8"
+          scale={4}
+          position={[5, 2, 2]}
+          rotation={[0, -Math.PI / 3, 0]}
+        />
+      </Environment>
+
+      <ambientLight intensity={0.48} color="#fff2dc" />
+      <directionalLight position={[3, 4, 5]} intensity={1.5} color="#ffdfa0" />
+      <pointLight position={[-3.5, 2, 2.5]} intensity={1.15} color="#e63983" />
+      <pointLight position={[3.2, -1, 2.5]} intensity={0.95} color="#1d6f8a" />
+
       <GarmentBagParcel
         stepIndex={stepIndex}
         isDelivered={isDelivered}
         isCancelled={isCancelled}
+        burstKey={burstKey}
       />
     </Canvas>
   );
