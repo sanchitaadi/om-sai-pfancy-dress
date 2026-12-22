@@ -29,6 +29,7 @@ import {
 import type { ShopSettings, ShowcaseCostume } from "@/lib/types";
 import { use3DCapability } from "@/lib/use3DCapability";
 import type { RailOutfitMeta } from "./CostumeRail3D";
+import { RAIL_OUTFITS } from "./CostumeRail3D";
 import { CostumeRailFallback } from "./CostumeRailFallback";
 import { VelvetCurtains } from "./VelvetCurtains";
 
@@ -263,11 +264,16 @@ export function LandingClient({ settings, showcaseCostumes }: Props) {
           {/* 3D Interactive Hanging Costume Rail Stage */}
           <div
             ref={railViewportRef}
-            className="relative mx-auto mt-10 h-[330px] max-w-6xl overflow-hidden rounded-3xl border border-marigold-400/30 bg-gradient-to-b from-peacock-950/75 via-peacock-900/50 to-peacock-950/90 shadow-2xl sm:h-[420px]"
+            className="relative mx-auto mt-10 h-[360px] max-w-6xl overflow-hidden rounded-3xl border border-marigold-400/35 bg-gradient-to-b from-[#041319] via-[#07202A] to-[#041117] shadow-[0_30px_90px_-20px_rgba(0,0,0,0.75)] sm:h-[460px]"
           >
+            {/* Subtle Side Velvet Proscenium Vignette */}
+            <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-10 bg-gradient-to-r from-peacock-950/90 to-transparent sm:w-16" />
+            <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-10 bg-gradient-to-l from-peacock-950/90 to-transparent sm:w-16" />
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-12 bg-gradient-to-b from-peacock-950/70 to-transparent" />
+
             {/* Stage Lighting Top Bar */}
-            <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-between px-4 py-3 text-[11px]">
-              <span className="rounded-full border border-white/10 bg-peacock-950/70 px-3 py-1 text-ivory-200/80 backdrop-blur-xs">
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between px-4 py-3 text-[11px]">
+              <span className="rounded-full border border-marigold-400/20 bg-peacock-950/75 px-3.5 py-1 text-ivory-200/85 backdrop-blur-md">
                 {capability.canUse3D
                   ? "Hover outfits to sway · Scroll to glide the wardrobe rail"
                   : "Wardrobe Rail Showcase"}
@@ -276,7 +282,7 @@ export function LandingClient({ settings, showcaseCostumes }: Props) {
                 <button
                   type="button"
                   onClick={() => setCurtainReplay((k) => k + 1)}
-                  className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-marigold-400/35 bg-peacock-950/75 px-3 py-1 text-marigold-300 transition hover:bg-peacock-800"
+                  className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-marigold-400/40 bg-peacock-950/80 px-3.5 py-1 text-marigold-300 backdrop-blur-md transition hover:bg-peacock-800"
                 >
                   <RotateCcw className="h-3 w-3" />
                   Curtain Reveal
@@ -288,6 +294,7 @@ export function LandingClient({ settings, showcaseCostumes }: Props) {
               <CostumeRail3D
                 scrollProgressRef={scrollProgressRef}
                 inView={inView}
+                activeOutfitId={hoveredOutfit?.id ?? null}
                 onSelectHover={setHoveredOutfit}
               />
             ) : (
@@ -298,27 +305,61 @@ export function LandingClient({ settings, showcaseCostumes }: Props) {
             )}
 
             {/* Hovered Garment Silk Tag Callout */}
-            <div className="pointer-events-none absolute bottom-3 left-1/2 z-10 -translate-x-1/2">
+            <div className="pointer-events-none absolute bottom-3 left-1/2 z-20 -translate-x-1/2">
               {hoveredOutfit ? (
-                <div className="flex items-center gap-3 rounded-2xl border border-marigold-400/50 bg-peacock-950/90 px-4 py-2 text-xs shadow-xl backdrop-blur-md">
-                  <span className="h-2.5 w-2.5 rounded-full bg-rani-500" />
+                <div className="flex items-center gap-3 rounded-2xl border border-marigold-400/60 bg-peacock-950/92 px-4 py-2 text-xs shadow-2xl backdrop-blur-md">
+                  <span
+                    className="h-2.5 w-2.5 rounded-full ring-2 ring-marigold-400/40"
+                    style={{ backgroundColor: hoveredOutfit.skirtColor }}
+                  />
                   <span className="font-display text-sm font-semibold text-ivory-50">
                     {hoveredOutfit.name}
                   </span>
                   <span className="hidden text-ivory-300/80 sm:inline">
                     · {hoveredOutfit.category}
                   </span>
-                  <span className="rounded-full bg-marigold-500/20 px-2 py-0.5 font-mono-num font-bold text-marigold-300">
+                  <span className="rounded-full bg-marigold-500/20 px-2.5 py-0.5 font-mono-num font-bold text-marigold-300">
                     From {hoveredOutfit.rent}
                   </span>
                 </div>
               ) : (
-                <p className="rounded-full bg-peacock-950/70 px-4 py-1.5 text-[11px] text-ivory-300/80">
-                  6 Signature Stage Silhouettes · Hover any costume on the brass
-                  rail
+                <p className="rounded-full border border-white/10 bg-peacock-950/75 px-4 py-1.5 text-[11px] text-ivory-200/85 backdrop-blur-md">
+                  6 Signature Stage Costumes · Hover the brass rail or tap a
+                  theme below
                 </p>
               )}
             </div>
+          </div>
+
+          {/* Interactive Outfit Spotlight Selector Bar */}
+          <div className="mx-auto mt-3 flex max-w-4xl flex-wrap items-center justify-center gap-2">
+            {RAIL_OUTFITS.map((outfit) => {
+              const active = hoveredOutfit?.id === outfit.id;
+              return (
+                <button
+                  key={outfit.id}
+                  type="button"
+                  onMouseEnter={() => setHoveredOutfit(outfit)}
+                  onMouseLeave={() => setHoveredOutfit(null)}
+                  onClick={() =>
+                    setHoveredOutfit((prev) =>
+                      prev?.id === outfit.id ? null : outfit
+                    )
+                  }
+                  className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                    active
+                      ? "border-marigold-400 bg-marigold-500/20 text-marigold-200 shadow-sm"
+                      : "border-white/15 bg-peacock-950/55 text-ivory-200/80 hover:border-marigold-400/45 hover:text-ivory-50"
+                  }`}
+                >
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: outfit.skirtColor }}
+                  />
+                  <span>{outfit.name.split(" ").slice(0, 2).join(" ")}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
