@@ -4,7 +4,6 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
-  IndianRupee,
   MessageCircle,
   Package,
   Phone,
@@ -17,7 +16,6 @@ import {
   ORDER_TIMELINE_STEPS,
   formatDateDisplay,
   formatDateTimeDisplay,
-  formatINR,
   getCategoryLabel,
   getSizeLabel,
 } from "@/lib/constants";
@@ -113,8 +111,6 @@ export function TrackingPageClient({ token, data, stageSlot }: Props) {
   const timelineTimestampByStatus = new Map(
     (data.timeline ?? []).map((t) => [t.status, t.at])
   );
-  const balanceDue = data.balance_due ?? 0;
-  const refundableDeposit = data.refundable_deposit ?? 0;
 
   return (
     <div className="min-h-screen bg-ivory-100 pb-16">
@@ -196,80 +192,36 @@ export function TrackingPageClient({ token, data, stageSlot }: Props) {
           </section>
         )}
 
-        {/* Key Dates & Balance Strip */}
-        <section className="grid gap-4 sm:grid-cols-2">
-          <div className="rounded-3xl border border-ivory-300 bg-white p-5 shadow-xs">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-peacock-700">
-              <Calendar className="h-4 w-4" />
-              Schedule
-            </div>
-            <dl className="mt-3 space-y-2 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-slate-500">
-                  {data.fulfillment_method === "delivery"
-                    ? "Delivery Date"
-                    : "Pickup Date"}
-                </dt>
-                <dd className="font-semibold text-peacock-900">
-                  {formatDateDisplay(data.pickup_date)}
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Event Date</dt>
-                <dd className="font-semibold text-peacock-900">
-                  {formatDateDisplay(data.event_date)}
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Return By</dt>
-                <dd className="font-semibold text-peacock-900">
-                  {formatDateDisplay(data.return_date)}
-                </dd>
-              </div>
-            </dl>
+        {/* Schedule Dates Card */}
+        <section className="rounded-3xl border border-ivory-300 bg-white p-5 shadow-xs">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-peacock-700">
+            <Calendar className="h-4 w-4" />
+            Schedule
           </div>
-
-          <div className="rounded-3xl border border-ivory-300 bg-white p-5 shadow-xs">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-marigold-600">
-              <IndianRupee className="h-4 w-4" />
-              Payment & Balance
+          <dl className="mt-3 grid gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl border border-ivory-200 bg-ivory-50/70 px-4 py-3">
+              <dt className="text-xs text-slate-500">
+                {data.fulfillment_method === "delivery"
+                  ? "Delivery Date"
+                  : "Pickup Date"}
+              </dt>
+              <dd className="mt-1 text-sm font-semibold text-peacock-900">
+                {formatDateDisplay(data.pickup_date)}
+              </dd>
             </div>
-            <div className="mt-3">
-              {balanceDue > 0 ? (
-                <>
-                  <p className="text-xs text-slate-500">Balance Due</p>
-                  <p className="mt-0.5 font-mono-num text-3xl font-bold text-rani-700">
-                    {formatINR(balanceDue)}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Payable at pickup / settlement (includes security deposit).
-                  </p>
-                </>
-              ) : refundableDeposit > 0 ? (
-                <>
-                  <p className="text-xs text-slate-500">
-                    Refundable Deposit Pending
-                  </p>
-                  <p className="mt-0.5 font-mono-num text-3xl font-bold text-amber-700">
-                    {formatINR(refundableDeposit)}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Refunded upon final wardrobe clearance.
-                  </p>
-                </>
-              ) : (
-                <>
-                  <p className="text-xs text-slate-500">Balance Due</p>
-                  <p className="mt-0.5 font-mono-num text-3xl font-bold text-emerald-700">
-                    ₹0
-                  </p>
-                  <p className="mt-1 text-xs font-medium text-emerald-700">
-                    All dues settled. Thank you!
-                  </p>
-                </>
-              )}
+            <div className="rounded-2xl border border-ivory-200 bg-ivory-50/70 px-4 py-3">
+              <dt className="text-xs text-slate-500">Event Date</dt>
+              <dd className="mt-1 text-sm font-semibold text-peacock-900">
+                {formatDateDisplay(data.event_date)}
+              </dd>
             </div>
-          </div>
+            <div className="rounded-2xl border border-ivory-200 bg-ivory-50/70 px-4 py-3">
+              <dt className="text-xs text-slate-500">Return By</dt>
+              <dd className="mt-1 text-sm font-semibold text-peacock-900">
+                {formatDateDisplay(data.return_date)}
+              </dd>
+            </div>
+          </dl>
         </section>
 
         {/* Status Timeline */}

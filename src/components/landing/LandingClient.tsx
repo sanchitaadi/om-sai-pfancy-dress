@@ -534,7 +534,7 @@ export function LandingClient({ settings, showcaseCostumes }: Props) {
               </h2>
               <p className="mt-2 text-sm text-slate-600">
                 Paste the private tracking link or token sent to your WhatsApp
-                to see live packing status, pickup dates, and balance details —
+                to see live packing status, costumes, and pickup/return dates —
                 no login required.
               </p>
 

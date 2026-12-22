@@ -68,7 +68,18 @@ export default async function PublicTrackingPage({
     );
   }
 
-  const data = await repo.getPublicTrackingByToken(token);
+  const rawData = await repo.getPublicTrackingByToken(token);
+  const {
+    total_rent: _r,
+    deposit_required: _d,
+    balance_due: _b,
+    refundable_deposit: _ref,
+    ...data
+  } = rawData;
+  void _r;
+  void _d;
+  void _b;
+  void _ref;
   return (
     <TrackingPageClient
       token={token}

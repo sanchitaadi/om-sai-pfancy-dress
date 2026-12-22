@@ -116,7 +116,7 @@ export function buildWhatsAppShareUrl(
     `Your costume rental order *${orderNumber}* (Pickup: ${pickupDateDisplay}) is ready to track online:`,
     trackingUrl,
     ``,
-    `Open the link anytime to see packing status, items, dates, and balance details.`,
+    `Open the link anytime to see live packing status, items, and dates.`,
   ].join("\n");
 
   const base = phone.length >= 10 ? `https://wa.me/${phone}` : "https://wa.me/";

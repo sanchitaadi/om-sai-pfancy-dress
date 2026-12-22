@@ -41,7 +41,18 @@ export async function GET(
     );
   }
 
-  const payload = await repo.getPublicTrackingByToken(token);
+  const rawPayload = await repo.getPublicTrackingByToken(token);
+  const {
+    total_rent: _r,
+    deposit_required: _d,
+    balance_due: _b,
+    refundable_deposit: _ref,
+    ...payload
+  } = rawPayload;
+  void _r;
+  void _d;
+  void _b;
+  void _ref;
   const status =
     payload.state === "ok"
       ? 200
