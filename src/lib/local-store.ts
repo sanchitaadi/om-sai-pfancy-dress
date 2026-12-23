@@ -9,6 +9,7 @@ import {
   todayISO,
 } from "./constants";
 import { generateTrackingToken, hashToken } from "./security";
+import { autoCategorizeSize, formatSizeDisplay, mapSizeToLegacyEnum } from "./sizing";
 import type {
   AppRole,
   Costume,
@@ -21,9 +22,11 @@ import type {
   FulfillmentMethod,
   Order,
   OrderDetail,
+  OrderGroup,
   OrderItem,
   OrderListItem,
   OrderPayment,
+  OrderRateType,
   OrderStatus,
   OrderStatusHistory,
   OwnerReportSummary,
@@ -33,6 +36,7 @@ import type {
   PublicTrackingPayload,
   ShopSettings,
   ShowcaseCostume,
+  SizeCategory,
   StockMovement,
   StockMovementType,
   TrackingLink,
@@ -55,6 +59,7 @@ interface LocalDatabase {
   costumes: Costume[];
   stock_movements: StockMovement[];
   orders: Order[];
+  order_groups: OrderGroup[];
   order_items: OrderItem[];
   order_status_history: OrderStatusHistory[];
   order_payments: OrderPayment[];
@@ -184,6 +189,8 @@ function buildInitialSeed(): LocalDatabase {
       name: "Bal Krishna Pitambar Set",
       category: "mythological",
       size: "kids_5_7",
+      size_label: "Kids 5–7 yrs",
+      size_category: "kids_junior",
       description:
         "Marigold silk dhoti, peacock-blue velvet patka, ornate mukut crown with morpankh, bansuri flute & pearl mala.",
       photo_url: "/costumes/krishna.svg",
@@ -194,6 +201,7 @@ function buildInitialSeed(): LocalDatabase {
       lost_quantity: 0,
       low_stock_threshold: 3,
       rent_amount: 350,
+      purchase_amount: 1400,
       deposit_amount: 500,
       is_featured: true,
       is_active: true,
@@ -207,6 +215,8 @@ function buildInitialSeed(): LocalDatabase {
       name: "Radha Rani Mirror-Work Lehenga",
       category: "mythological",
       size: "kids_5_7",
+      size_label: "Kids 5–7 yrs",
+      size_category: "kids_junior",
       description:
         "Rani pink & marigold embroidered lehenga choli with sheer zari odhani, matha patti & kundan bangles.",
       photo_url: "/costumes/radha.svg",
@@ -217,6 +227,7 @@ function buildInitialSeed(): LocalDatabase {
       lost_quantity: 0,
       low_stock_threshold: 2,
       rent_amount: 380,
+      purchase_amount: 1520,
       deposit_amount: 500,
       is_featured: true,
       is_active: true,
@@ -230,6 +241,8 @@ function buildInitialSeed(): LocalDatabase {
       name: "Rani Lakshmibai Warrior Navvari",
       category: "freedom_fighters",
       size: "kids_8_10",
+      size_label: "Kids 8–10 yrs",
+      size_category: "kids_senior",
       description:
         "Royal crimson-rani Kashta saree drape with gold zari border, velvet pheta turban, toy talwar & brass shield.",
       photo_url: "/costumes/lakshmibai.svg",
@@ -240,6 +253,7 @@ function buildInitialSeed(): LocalDatabase {
       lost_quantity: 0,
       low_stock_threshold: 2,
       rent_amount: 420,
+      purchase_amount: 1680,
       deposit_amount: 600,
       is_featured: true,
       is_active: true,
@@ -253,6 +267,8 @@ function buildInitialSeed(): LocalDatabase {
       name: "Shaheed Bhagat Singh Khadi Ensemble",
       category: "freedom_fighters",
       size: "kids_8_10",
+      size_label: "Kids 8–10 yrs",
+      size_category: "kids_senior",
       description:
         "Crisp ivory shirt & trousers with vintage woollen waistcoat, signature felt trilby hat & theatrical moustache.",
       photo_url: "/costumes/bhagatsingh.svg",
@@ -263,6 +279,7 @@ function buildInitialSeed(): LocalDatabase {
       lost_quantity: 1,
       low_stock_threshold: 2,
       rent_amount: 300,
+      purchase_amount: 1200,
       deposit_amount: 400,
       is_featured: true,
       is_active: true,
@@ -276,6 +293,8 @@ function buildInitialSeed(): LocalDatabase {
       name: "Kathiyawadi Garba Chaniya Choli",
       category: "folk_dance",
       size: "kids_11_13",
+      size_label: "Kids 11–13 yrs",
+      size_category: "pre_teen",
       description:
         "Wide-flare peacock & rani pink mirror-work chaniya choli with kodi shell trim, dandiya sticks & oxidised payal.",
       photo_url: "/costumes/garba.svg",
@@ -286,6 +305,7 @@ function buildInitialSeed(): LocalDatabase {
       lost_quantity: 0,
       low_stock_threshold: 3,
       rent_amount: 450,
+      purchase_amount: 1800,
       deposit_amount: 600,
       is_featured: true,
       is_active: true,
@@ -299,6 +319,8 @@ function buildInitialSeed(): LocalDatabase {
       name: "Classical Bharatanatyam Silk Costume",
       category: "folk_dance",
       size: "S",
+      size_label: "S",
+      size_category: "adult",
       description:
         "Temple-border peacock blue & marigold stitched fan costume with waist oddiyanam & ghungroo pair.",
       photo_url: "/costumes/bharatanatyam.svg",
@@ -309,6 +331,7 @@ function buildInitialSeed(): LocalDatabase {
       lost_quantity: 0,
       low_stock_threshold: 2,
       rent_amount: 550,
+      purchase_amount: 2200,
       deposit_amount: 800,
       is_featured: true,
       is_active: true,
@@ -322,6 +345,8 @@ function buildInitialSeed(): LocalDatabase {
       name: "Royal Bengal Tiger Plush Jumpsuit",
       category: "animals",
       size: "kids_2_4",
+      size_label: "Kids 2–4 yrs",
+      size_category: "toddler",
       description:
         "Soft breathable fleece jumpsuit with sculpted hood, cushioned paws & stitched striped tail for nursery skits.",
       photo_url: "/costumes/tiger.svg",
@@ -332,6 +357,7 @@ function buildInitialSeed(): LocalDatabase {
       lost_quantity: 0,
       low_stock_threshold: 2,
       rent_amount: 280,
+      purchase_amount: 1120,
       deposit_amount: 400,
       is_featured: true,
       is_active: true,
@@ -345,6 +371,8 @@ function buildInitialSeed(): LocalDatabase {
       name: "ISRO Space Explorer Astronaut Suit",
       category: "professions",
       size: "kids_8_10",
+      size_label: "Kids 8–10 yrs",
+      size_category: "kids_senior",
       description:
         "Ivory flight jumpsuit with metallic gold mission patches, utility harness & tinted visor helmet.",
       photo_url: "/costumes/astronaut.svg",
@@ -355,6 +383,7 @@ function buildInitialSeed(): LocalDatabase {
       lost_quantity: 0,
       low_stock_threshold: 2,
       rent_amount: 400,
+      purchase_amount: 1600,
       deposit_amount: 600,
       is_featured: true,
       is_active: true,
@@ -368,6 +397,8 @@ function buildInitialSeed(): LocalDatabase {
       name: "Chhatrapati Shivaji Maharaj Royal Attire",
       category: "historical",
       size: "kids_11_13",
+      size_label: "Kids 11–13 yrs",
+      size_category: "pre_teen",
       description:
         "Ivory & marigold brocade angarkha with velvet jiretop headgear, pearl kantha & ceremonial sword prop.",
       photo_url: "/costumes/maharaja.svg",
@@ -378,6 +409,7 @@ function buildInitialSeed(): LocalDatabase {
       lost_quantity: 0,
       low_stock_threshold: 2,
       rent_amount: 500,
+      purchase_amount: 2000,
       deposit_amount: 750,
       is_featured: false,
       is_active: true,
@@ -391,6 +423,8 @@ function buildInitialSeed(): LocalDatabase {
       name: "Lord Hanuman Veer Set",
       category: "mythological",
       size: "M",
+      size_label: "M",
+      size_category: "adult",
       description:
         "Saffron silk dhoti, padded chest armor, golden mukut, plush tail & lightweight stage gada.",
       photo_url: "/costumes/hanuman.svg",
@@ -401,6 +435,7 @@ function buildInitialSeed(): LocalDatabase {
       lost_quantity: 0,
       low_stock_threshold: 2,
       rent_amount: 450,
+      purchase_amount: 1800,
       deposit_amount: 600,
       is_featured: false,
       is_active: true,
@@ -613,15 +648,21 @@ function buildInitialSeed(): LocalDatabase {
     {
       id: "b0000001-0000-4000-8000-000000000001",
       order_id: order1Id,
+      group_id: null,
       costume_id: costumes[0].id,
       costume_name_snapshot: costumes[0].name,
       category_snapshot: costumes[0].category,
       size_snapshot: costumes[0].size,
+      size_label: costumes[0].size_label,
       quantity: 3,
+      rate_type: "rental",
       unit_rent: 350,
-      unit_deposit: 500,
+      unit_deposit: 0,
       line_rent_total: 1050,
-      line_deposit_total: 1500,
+      line_deposit_total: 0,
+      is_packed: true,
+      packed_at: now,
+      item_status: "packed",
       returned_quantity: 0,
       damaged_quantity: 0,
       lost_quantity: 0,
@@ -630,15 +671,21 @@ function buildInitialSeed(): LocalDatabase {
     {
       id: "b0000001-0000-4000-8000-000000000002",
       order_id: order1Id,
+      group_id: null,
       costume_id: costumes[1].id,
       costume_name_snapshot: costumes[1].name,
       category_snapshot: costumes[1].category,
       size_snapshot: costumes[1].size,
+      size_label: costumes[1].size_label,
       quantity: 2,
+      rate_type: "rental",
       unit_rent: 380,
-      unit_deposit: 500,
+      unit_deposit: 0,
       line_rent_total: 760,
-      line_deposit_total: 1000,
+      line_deposit_total: 0,
+      is_packed: true,
+      packed_at: now,
+      item_status: "packed",
       returned_quantity: 0,
       damaged_quantity: 0,
       lost_quantity: 0,
@@ -647,15 +694,21 @@ function buildInitialSeed(): LocalDatabase {
     {
       id: "b0000001-0000-4000-8000-000000000003",
       order_id: order2Id,
+      group_id: null,
       costume_id: costumes[2].id,
       costume_name_snapshot: costumes[2].name,
       category_snapshot: costumes[2].category,
       size_snapshot: costumes[2].size,
+      size_label: costumes[2].size_label,
       quantity: 1,
+      rate_type: "rental",
       unit_rent: 420,
       unit_deposit: 600,
       line_rent_total: 420,
       line_deposit_total: 600,
+      is_packed: true,
+      packed_at: now,
+      item_status: "delivered",
       returned_quantity: 0,
       damaged_quantity: 0,
       lost_quantity: 0,
@@ -664,15 +717,21 @@ function buildInitialSeed(): LocalDatabase {
     {
       id: "b0000001-0000-4000-8000-000000000004",
       order_id: order3Id,
+      group_id: null,
       costume_id: costumes[4].id,
       costume_name_snapshot: costumes[4].name,
       category_snapshot: costumes[4].category,
       size_snapshot: costumes[4].size,
+      size_label: costumes[4].size_label,
       quantity: 8,
+      rate_type: "rental",
       unit_rent: 450,
-      unit_deposit: 600,
+      unit_deposit: 0,
       line_rent_total: 3600,
-      line_deposit_total: 4800,
+      line_deposit_total: 0,
+      is_packed: true,
+      packed_at: now,
+      item_status: "delivered",
       returned_quantity: 0,
       damaged_quantity: 0,
       lost_quantity: 0,
@@ -681,15 +740,21 @@ function buildInitialSeed(): LocalDatabase {
     {
       id: "b0000001-0000-4000-8000-000000000005",
       order_id: order4Id,
+      group_id: null,
       costume_id: costumes[7].id,
       costume_name_snapshot: costumes[7].name,
       category_snapshot: costumes[7].category,
       size_snapshot: costumes[7].size,
+      size_label: costumes[7].size_label,
       quantity: 1,
+      rate_type: "rental",
       unit_rent: 400,
       unit_deposit: 600,
       line_rent_total: 400,
       line_deposit_total: 600,
+      is_packed: false,
+      packed_at: null,
+      item_status: "booked",
       returned_quantity: 0,
       damaged_quantity: 0,
       lost_quantity: 0,
@@ -698,15 +763,21 @@ function buildInitialSeed(): LocalDatabase {
     {
       id: "b0000001-0000-4000-8000-000000000006",
       order_id: order5Id,
+      group_id: null,
       costume_id: costumes[6].id,
       costume_name_snapshot: costumes[6].name,
       category_snapshot: costumes[6].category,
       size_snapshot: costumes[6].size,
+      size_label: costumes[6].size_label,
       quantity: 1,
+      rate_type: "rental",
       unit_rent: 280,
       unit_deposit: 400,
       line_rent_total: 280,
       line_deposit_total: 400,
+      is_packed: true,
+      packed_at: now,
+      item_status: "closed",
       returned_quantity: 1,
       damaged_quantity: 0,
       lost_quantity: 0,
@@ -1102,6 +1173,7 @@ function buildInitialSeed(): LocalDatabase {
     costumes,
     stock_movements: [],
     orders,
+    order_groups: [],
     order_items,
     order_status_history,
     order_payments,
@@ -1364,6 +1436,8 @@ export const localDb = {
     sku?: string;
     category: CostumeCategory;
     size: CostumeSize;
+    size_label?: string;
+    size_category?: SizeCategory;
     description?: string | null;
     photo_url?: string | null;
     photo_path?: string | null;
@@ -1373,6 +1447,7 @@ export const localDb = {
     lost_quantity?: number;
     low_stock_threshold?: number;
     rent_amount: number;
+    purchase_amount?: number;
     deposit_amount: number;
     is_featured?: boolean;
     created_by: string;
@@ -1395,12 +1470,18 @@ export const localDb = {
       throw new Error("Cleaning + damaged + lost cannot exceed total quantity.");
     }
 
+    const sizeLabel = (input.size_label || formatSizeDisplay(input.size)).trim();
+    const sizeCategory = input.size_category ?? autoCategorizeSize(sizeLabel);
+    const legacySize = input.size ?? mapSizeToLegacyEnum(sizeLabel, sizeCategory);
+
     const costume: Costume = {
       id: crypto.randomUUID(),
       sku,
       name: input.name.trim(),
       category: input.category,
-      size: input.size,
+      size: legacySize,
+      size_label: sizeLabel,
+      size_category: sizeCategory,
       description: input.description?.trim() || null,
       photo_url: input.photo_url || null,
       photo_path: input.photo_path || null,
@@ -1410,6 +1491,7 @@ export const localDb = {
       lost_quantity: lost,
       low_stock_threshold: input.low_stock_threshold ?? 2,
       rent_amount: input.rent_amount,
+      purchase_amount: input.purchase_amount ?? 0,
       deposit_amount: input.deposit_amount,
       is_featured: Boolean(input.is_featured),
       is_active: true,
@@ -1440,6 +1522,8 @@ export const localDb = {
         | "name"
         | "category"
         | "size"
+        | "size_label"
+        | "size_category"
         | "description"
         | "photo_url"
         | "photo_path"
@@ -1449,6 +1533,7 @@ export const localDb = {
         | "lost_quantity"
         | "low_stock_threshold"
         | "rent_amount"
+        | "purchase_amount"
         | "deposit_amount"
         | "is_featured"
         | "is_active"
@@ -1568,7 +1653,12 @@ export const localDb = {
     const order = db.orders.find((o) => o.id === orderId);
     if (!order) return null;
 
-    const items = db.order_items.filter((i) => i.order_id === orderId);
+    const groups = (db.order_groups ?? [])
+      .filter((g) => g.order_id === orderId && g.status !== "cancelled")
+      .sort((a, b) => a.sort_order - b.sort_order);
+    const items = db.order_items.filter(
+      (i) => i.order_id === orderId && i.item_status !== "cancelled"
+    );
     const history = db.order_status_history
       .filter((h) => h.order_id === orderId)
       .sort((a, b) => a.created_at.localeCompare(b.created_at))
@@ -1595,6 +1685,7 @@ export const localDb = {
 
     return {
       ...order,
+      groups,
       items,
       history,
       payments,
@@ -1617,13 +1708,32 @@ export const localDb = {
     pickup_date: string;
     return_date: string;
     fulfillment_method: FulfillmentMethod;
+    initial_status?: "booked" | "delivered";
     discount_amount?: number;
+    deposit_override?: number | null;
     advance_paid?: number;
     deposit_paid?: number;
     payment_method?: PaymentMethod;
-    items: Array<{ costume_id: string; quantity: number }>;
+    groups?: Array<{
+      temp_key: string;
+      group_name: string;
+      teacher_name?: string | null;
+      notes?: string | null;
+    }>;
+    items: Array<{
+      costume_id: string;
+      quantity: number;
+      rate_type?: OrderRateType;
+      unit_rate?: number | null;
+      group_key?: string | null;
+    }>;
     user_id: string;
-  }): Promise<{ order_id: string; order_number: string; tracking_token: string }> {
+  }): Promise<{
+    order_id: string;
+    order_number: string;
+    tracking_token: string;
+    status?: OrderStatus;
+  }> {
     return withBookingLock(async () => {
       if (input.return_date < input.pickup_date) {
         throw new Error("Return date must be on or after pickup date.");
@@ -1633,13 +1743,13 @@ export const localDb = {
       }
 
       const db = readDb();
+      if (!db.order_groups) db.order_groups = [];
       const avail = this.listCostumesWithAvailability(
         input.pickup_date,
         input.return_date
       );
       const availMap = new Map(avail.map((c) => [c.id, c]));
 
-      // Aggregate requested quantities per costume
       const aggregated = new Map<string, number>();
       for (const line of input.items) {
         if (line.quantity <= 0) {
@@ -1651,21 +1761,48 @@ export const localDb = {
         );
       }
 
-      let subtotalRent = 0;
-      let depositRequired = 0;
-
       for (const [costumeId, reqQty] of aggregated.entries()) {
         const c = availMap.get(costumeId);
         if (!c) throw new Error(`Costume ${costumeId} not found or inactive.`);
         if (c.available_quantity < reqQty) {
           throw new Error(
-            `INSUFFICIENT_STOCK: ${c.name} (${c.size}) has only ${c.available_quantity} available for ${input.pickup_date} to ${input.return_date} (requested ${reqQty}).`
+            `INSUFFICIENT_STOCK: ${c.name} (${c.size_label || c.size}) has only ${c.available_quantity} available for ${input.pickup_date} to ${input.return_date} (requested ${reqQty}).`
           );
         }
-        subtotalRent += c.rent_amount * reqQty;
-        depositRequired += c.deposit_amount * reqQty;
       }
 
+      let subtotalRent = 0;
+      let depositRequired = 0;
+      for (const line of input.items) {
+        const c = availMap.get(line.costume_id)!;
+        const rateType: OrderRateType =
+          line.rate_type === "purchase" ? "purchase" : "rental";
+        const unitRate =
+          typeof line.unit_rate === "number" && line.unit_rate >= 0
+            ? line.unit_rate
+            : rateType === "purchase"
+              ? c.purchase_amount || c.rent_amount
+              : c.rent_amount;
+        const unitDep =
+          input.customer_type === "school" || rateType === "purchase"
+            ? 0
+            : c.deposit_amount;
+        subtotalRent += unitRate * line.quantity;
+        depositRequired += unitDep * line.quantity;
+      }
+
+      if (input.customer_type === "school") {
+        depositRequired = 0;
+      } else if (
+        typeof input.deposit_override === "number" &&
+        input.deposit_override >= 0
+      ) {
+        depositRequired = input.deposit_override;
+      }
+
+      const initStatus: OrderStatus =
+        input.initial_status === "delivered" ? "delivered" : "booked";
+      const isDelivered = initStatus === "delivered";
       const discount = Math.max(0, input.discount_amount ?? 0);
       const totalRent = Math.max(0, subtotalRent - discount);
       const advancePaid = Math.max(0, input.advance_paid ?? 0);
@@ -1692,7 +1829,7 @@ export const localDb = {
         pickup_date: input.pickup_date,
         return_date: input.return_date,
         fulfillment_method: input.fulfillment_method,
-        status: "booked",
+        status: initStatus,
         subtotal_rent: subtotalRent,
         discount_amount: discount,
         total_rent: totalRent,
@@ -1703,8 +1840,8 @@ export const localDb = {
         late_fee: 0,
         damage_charge: 0,
         deposit_refunded: 0,
-        packed_at: null,
-        delivered_at: null,
+        packed_at: isDelivered ? now : null,
+        delivered_at: isDelivered ? now : null,
         returned_at: null,
         cleaned_at: null,
         closed_at: null,
@@ -1715,23 +1852,58 @@ export const localDb = {
         created_at: now,
         updated_at: now,
       };
-
       db.orders.push(order);
 
-      for (const [costumeId, reqQty] of aggregated.entries()) {
-        const c = availMap.get(costumeId)!;
+      const groupMap = new Map<string, string>();
+      (input.groups ?? []).forEach((g, idx) => {
+        if (!g.group_name.trim()) return;
+        const gid = crypto.randomUUID();
+        db.order_groups.push({
+          id: gid,
+          order_id: orderId,
+          group_name: g.group_name.trim(),
+          teacher_name: g.teacher_name?.trim() || null,
+          notes: g.notes?.trim() || null,
+          status: initStatus,
+          sort_order: idx + 1,
+          created_at: now,
+          updated_at: now,
+        });
+        groupMap.set(g.temp_key, gid);
+      });
+
+      for (const line of input.items) {
+        const c = availMap.get(line.costume_id)!;
+        const rateType: OrderRateType =
+          line.rate_type === "purchase" ? "purchase" : "rental";
+        const unitRate =
+          typeof line.unit_rate === "number" && line.unit_rate >= 0
+            ? line.unit_rate
+            : rateType === "purchase"
+              ? c.purchase_amount || c.rent_amount
+              : c.rent_amount;
+        const unitDep =
+          input.customer_type === "school" || rateType === "purchase"
+            ? 0
+            : c.deposit_amount;
         db.order_items.push({
           id: crypto.randomUUID(),
           order_id: orderId,
+          group_id: (line.group_key && groupMap.get(line.group_key)) || null,
           costume_id: c.id,
           costume_name_snapshot: c.name,
           category_snapshot: c.category,
           size_snapshot: c.size,
-          quantity: reqQty,
-          unit_rent: c.rent_amount,
-          unit_deposit: c.deposit_amount,
-          line_rent_total: c.rent_amount * reqQty,
-          line_deposit_total: c.deposit_amount * reqQty,
+          size_label: c.size_label || formatSizeDisplay(c.size),
+          quantity: line.quantity,
+          rate_type: rateType,
+          unit_rent: unitRate,
+          unit_deposit: unitDep,
+          line_rent_total: unitRate * line.quantity,
+          line_deposit_total: unitDep * line.quantity,
+          is_packed: isDelivered,
+          packed_at: isDelivered ? now : null,
+          item_status: initStatus,
           returned_quantity: 0,
           damaged_quantity: 0,
           lost_quantity: 0,
@@ -1739,15 +1911,36 @@ export const localDb = {
         });
       }
 
-      db.order_status_history.push({
-        id: crypto.randomUUID(),
-        order_id: orderId,
-        from_status: null,
-        to_status: "booked",
-        note: "Order booked",
-        changed_by: input.user_id,
-        created_at: now,
-      });
+      if (isDelivered) {
+        db.order_status_history.push({
+          id: crypto.randomUUID(),
+          order_id: orderId,
+          from_status: null,
+          to_status: "booked",
+          note: "Order created at counter",
+          changed_by: input.user_id,
+          created_at: now,
+        });
+        db.order_status_history.push({
+          id: crypto.randomUUID(),
+          order_id: orderId,
+          from_status: "booked",
+          to_status: "delivered",
+          note: "Delivered immediately upon booking",
+          changed_by: input.user_id,
+          created_at: now,
+        });
+      } else {
+        db.order_status_history.push({
+          id: crypto.randomUUID(),
+          order_id: orderId,
+          from_status: null,
+          to_status: "booked",
+          note: "Order booked",
+          changed_by: input.user_id,
+          created_at: now,
+        });
+      }
 
       if (advancePaid > 0) {
         db.order_payments.push({
@@ -1756,7 +1949,7 @@ export const localDb = {
           payment_type: "advance",
           amount: advancePaid,
           method: input.payment_method ?? "cash",
-          reference_note: "Booking advance",
+          reference_note: "Booking amount",
           recorded_by: input.user_id,
           created_at: now,
         });
@@ -1792,8 +1985,329 @@ export const localDb = {
       });
 
       writeDb(db);
-      return { order_id: orderId, order_number: orderNumber, tracking_token: token };
+      return {
+        order_id: orderId,
+        order_number: orderNumber,
+        tracking_token: token,
+        status: initStatus,
+      };
     });
+  },
+
+  async updateOrderAtomic(input: {
+    order_id: string;
+    customer_name: string;
+    organization_name?: string | null;
+    customer_phone: string;
+    customer_address?: string | null;
+    student_names?: string | null;
+    internal_notes?: string | null;
+    event_name?: string | null;
+    event_date: string;
+    pickup_date: string;
+    return_date: string;
+    fulfillment_method: FulfillmentMethod;
+    discount_amount?: number;
+    deposit_override?: number | null;
+    groups?: Array<{
+      id?: string | null;
+      temp_key: string;
+      group_name: string;
+      teacher_name?: string | null;
+      notes?: string | null;
+    }>;
+    items: Array<{
+      id?: string | null;
+      costume_id: string;
+      quantity: number;
+      rate_type?: OrderRateType;
+      unit_rate?: number | null;
+      group_key?: string | null;
+    }>;
+    user_id: string;
+  }): Promise<OrderDetail> {
+    return withBookingLock(async () => {
+      const db = readDb();
+      if (!db.order_groups) db.order_groups = [];
+      const idx = db.orders.findIndex((o) => o.id === input.order_id);
+      if (idx === -1) throw new Error("Order not found.");
+      const order = { ...db.orders[idx] };
+      if (["returned", "cleaned", "closed", "cancelled"].includes(order.status)) {
+        throw new Error(`Cannot edit an order after it has been ${order.status}.`);
+      }
+
+      const avail = this.listCostumesWithAvailability(
+        input.pickup_date,
+        input.return_date,
+        input.order_id
+      );
+      const availMap = new Map(avail.map((c) => [c.id, c]));
+      const aggregated = new Map<string, number>();
+      for (const line of input.items) {
+        aggregated.set(
+          line.costume_id,
+          (aggregated.get(line.costume_id) ?? 0) + line.quantity
+        );
+      }
+      for (const [cid, reqQty] of aggregated.entries()) {
+        const c = availMap.get(cid);
+        if (!c || c.available_quantity < reqQty) {
+          throw new Error(`INSUFFICIENT_STOCK: Insufficient stock for selected dates.`);
+        }
+      }
+
+      const now = new Date().toISOString();
+      const groupMap = new Map<string, string>();
+      const keptGroupIds = new Set<string>();
+      (input.groups ?? []).forEach((g, i) => {
+        if (!g.group_name.trim()) return;
+        const existing = g.id
+          ? db.order_groups.find((x) => x.id === g.id && x.order_id === order.id)
+          : undefined;
+        if (existing) {
+          existing.group_name = g.group_name.trim();
+          existing.teacher_name = g.teacher_name?.trim() || null;
+          existing.notes = g.notes?.trim() || null;
+          existing.sort_order = i + 1;
+          existing.updated_at = now;
+          keptGroupIds.add(existing.id);
+          groupMap.set(g.temp_key, existing.id);
+          groupMap.set(existing.id, existing.id);
+        } else {
+          const gid = crypto.randomUUID();
+          db.order_groups.push({
+            id: gid,
+            order_id: order.id,
+            group_name: g.group_name.trim(),
+            teacher_name: g.teacher_name?.trim() || null,
+            notes: g.notes?.trim() || null,
+            status: order.status,
+            sort_order: i + 1,
+            created_at: now,
+            updated_at: now,
+          });
+          keptGroupIds.add(gid);
+          groupMap.set(g.temp_key, gid);
+        }
+      });
+
+      let subtotalRent = 0;
+      let depositRequired = 0;
+      const keptItemIds = new Set<string>();
+      for (const line of input.items) {
+        const c = availMap.get(line.costume_id)!;
+        const rateType: OrderRateType =
+          line.rate_type === "purchase" ? "purchase" : "rental";
+        const unitRate =
+          typeof line.unit_rate === "number" && line.unit_rate >= 0
+            ? line.unit_rate
+            : rateType === "purchase"
+              ? c.purchase_amount || c.rent_amount
+              : c.rent_amount;
+        const unitDep =
+          order.customer_type === "school" || rateType === "purchase"
+            ? 0
+            : c.deposit_amount;
+        subtotalRent += unitRate * line.quantity;
+        depositRequired += unitDep * line.quantity;
+        const gid = (line.group_key && groupMap.get(line.group_key)) || null;
+        const existing = line.id
+          ? db.order_items.find((x) => x.id === line.id && x.order_id === order.id)
+          : undefined;
+        if (existing) {
+          existing.group_id = gid;
+          existing.costume_id = c.id;
+          existing.costume_name_snapshot = c.name;
+          existing.category_snapshot = c.category;
+          existing.size_snapshot = c.size;
+          existing.size_label = c.size_label || formatSizeDisplay(c.size);
+          existing.quantity = line.quantity;
+          existing.rate_type = rateType;
+          existing.unit_rent = unitRate;
+          existing.unit_deposit = unitDep;
+          existing.line_rent_total = unitRate * line.quantity;
+          existing.line_deposit_total = unitDep * line.quantity;
+          keptItemIds.add(existing.id);
+        } else {
+          const itemId = crypto.randomUUID();
+          db.order_items.push({
+            id: itemId,
+            order_id: order.id,
+            group_id: gid,
+            costume_id: c.id,
+            costume_name_snapshot: c.name,
+            category_snapshot: c.category,
+            size_snapshot: c.size,
+            size_label: c.size_label || formatSizeDisplay(c.size),
+            quantity: line.quantity,
+            rate_type: rateType,
+            unit_rent: unitRate,
+            unit_deposit: unitDep,
+            line_rent_total: unitRate * line.quantity,
+            line_deposit_total: unitDep * line.quantity,
+            is_packed: order.status === "delivered",
+            packed_at: order.status === "delivered" ? now : null,
+            item_status: order.status === "delivered" ? "delivered" : "booked",
+            returned_quantity: 0,
+            damaged_quantity: 0,
+            lost_quantity: 0,
+            created_at: now,
+          });
+          keptItemIds.add(itemId);
+        }
+      }
+
+      db.order_items = db.order_items.filter(
+        (x) => x.order_id !== order.id || keptItemIds.has(x.id)
+      );
+      db.order_groups = db.order_groups.filter(
+        (x) => x.order_id !== order.id || keptGroupIds.has(x.id)
+      );
+
+      if (order.customer_type === "school") {
+        depositRequired = 0;
+      } else if (
+        typeof input.deposit_override === "number" &&
+        input.deposit_override >= 0
+      ) {
+        depositRequired = input.deposit_override;
+      }
+
+      order.customer_name = input.customer_name.trim();
+      order.organization_name =
+        order.customer_type === "school"
+          ? input.organization_name?.trim() || null
+          : null;
+      order.customer_phone = input.customer_phone.trim();
+      order.customer_address = input.customer_address?.trim() || null;
+      order.student_names = input.student_names?.trim() || null;
+      order.internal_notes = input.internal_notes?.trim() || null;
+      order.event_name = input.event_name?.trim() || null;
+      order.event_date = input.event_date;
+      order.pickup_date = input.pickup_date;
+      order.return_date = input.return_date;
+      order.fulfillment_method = input.fulfillment_method;
+      order.subtotal_rent = subtotalRent;
+      order.discount_amount = Math.max(0, input.discount_amount ?? 0);
+      order.total_rent = Math.max(0, subtotalRent - order.discount_amount);
+      order.deposit_required = depositRequired;
+      order.updated_by = input.user_id;
+      order.updated_at = now;
+      db.orders[idx] = order;
+
+      writeDb(db);
+      return this.getOrderDetail(order.id)!;
+    });
+  },
+
+  toggleOrderItemStatus(input: {
+    order_id: string;
+    item_id: string;
+    is_packed?: boolean;
+    item_status?: OrderStatus;
+    group_id?: string | null;
+    update_group?: boolean;
+  }): OrderDetail {
+    const db = readDb();
+    const item = db.order_items.find(
+      (i) => i.id === input.item_id && i.order_id === input.order_id
+    );
+    if (!item) throw new Error("Item not found.");
+    if (input.is_packed !== undefined) {
+      item.is_packed = input.is_packed;
+      item.packed_at = input.is_packed ? new Date().toISOString() : null;
+      if (!input.item_status) {
+        if (input.is_packed && item.item_status === "booked") item.item_status = "packed";
+        if (!input.is_packed && item.item_status === "packed") item.item_status = "booked";
+      }
+    }
+    if (input.item_status) {
+      item.item_status = input.item_status;
+      item.is_packed = ["packed", "delivered", "returned", "cleaned", "closed"].includes(
+        input.item_status
+      );
+    }
+    if (input.update_group) {
+      item.group_id = input.group_id ?? null;
+    }
+    writeDb(db);
+    return this.getOrderDetail(input.order_id)!;
+  },
+
+  createOrderGroup(input: {
+    order_id: string;
+    group_name: string;
+    teacher_name?: string | null;
+    notes?: string | null;
+  }): OrderDetail {
+    const db = readDb();
+    if (!db.order_groups) db.order_groups = [];
+    const now = new Date().toISOString();
+    db.order_groups.push({
+      id: crypto.randomUUID(),
+      order_id: input.order_id,
+      group_name: input.group_name.trim(),
+      teacher_name: input.teacher_name?.trim() || null,
+      notes: input.notes?.trim() || null,
+      status: "booked",
+      sort_order: db.order_groups.filter((g) => g.order_id === input.order_id).length + 1,
+      created_at: now,
+      updated_at: now,
+    });
+    writeDb(db);
+    return this.getOrderDetail(input.order_id)!;
+  },
+
+  updateOrderGroup(input: {
+    order_id: string;
+    group_id: string;
+    status?: OrderStatus;
+    group_name?: string;
+    teacher_name?: string | null;
+    notes?: string | null;
+  }): OrderDetail {
+    const db = readDb();
+    if (!db.order_groups) db.order_groups = [];
+    const grp = db.order_groups.find(
+      (g) => g.id === input.group_id && g.order_id === input.order_id
+    );
+    if (!grp) throw new Error("Group not found.");
+    const now = new Date().toISOString();
+    if (input.group_name !== undefined) grp.group_name = input.group_name.trim();
+    if (input.teacher_name !== undefined)
+      grp.teacher_name = input.teacher_name?.trim() || null;
+    if (input.notes !== undefined) grp.notes = input.notes?.trim() || null;
+    if (input.status) {
+      grp.status = input.status;
+      const packed = ["packed", "delivered", "returned", "cleaned", "closed"].includes(
+        input.status
+      );
+      for (const item of db.order_items) {
+        if (item.order_id === input.order_id && item.group_id === input.group_id) {
+          item.item_status = input.status;
+          item.is_packed = packed;
+          item.packed_at = packed ? item.packed_at || now : null;
+        }
+      }
+    }
+    grp.updated_at = now;
+    writeDb(db);
+    return this.getOrderDetail(input.order_id)!;
+  },
+
+  deleteOrderGroup(orderId: string, groupId: string): OrderDetail {
+    const db = readDb();
+    if (!db.order_groups) db.order_groups = [];
+    for (const item of db.order_items) {
+      if (item.order_id === orderId && item.group_id === groupId) {
+        item.group_id = null;
+      }
+    }
+    db.order_groups = db.order_groups.filter(
+      (g) => !(g.order_id === orderId && g.id === groupId)
+    );
+    writeDb(db);
+    return this.getOrderDetail(orderId)!;
   },
 
   transitionOrderStatus(input: {

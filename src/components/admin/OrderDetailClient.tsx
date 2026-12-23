@@ -6,17 +6,22 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Edit3,
   ExternalLink,
   Eye,
+  FolderPlus,
   IndianRupee,
   Link2,
   MessageCircle,
+  PackageCheck,
   Printer,
   RefreshCw,
   ShieldAlert,
   Smartphone,
   Monitor,
   Tablet,
+  Trash2,
+  Users,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -39,6 +44,7 @@ import { buildWhatsAppShareUrl } from "@/lib/security";
 import type {
   AppRole,
   OrderDetail,
+  OrderItem,
   OrderStatus,
   PaymentMethod,
   PaymentType,
@@ -93,10 +99,39 @@ export function OrderDetailClient({
   const [payMethod, setPayMethod] = useState<PaymentMethod>("upi");
   const [payNote, setPayNote] = useState("");
 
+  // Quick Add Teacher / Dance Group inline panel
+  const [showAddGroup, setShowAddGroup] = useState(false);
+  const [newGroupName, setNewGroupName] = useState("");
+  const [newTeacherName, setNewTeacherName] = useState("");
+  const [newGroupNotes, setNewGroupNotes] = useState("");
+  const [itemBusyId, setItemBusyId] = useState<string | null>(null);
+  const [groupBusyId, setGroupBusyId] = useState<string | null>(null);
+
   const isOwner = userRole === "owner";
+  const isSchool = order.customer_type === "school";
+  const canEditOrder = !["returned", "cleaned", "closed", "cancelled"].includes(
+    order.status
+  );
+  const canTogglePacking = ![
+    "returned",
+    "cleaned",
+    "closed",
+    "cancelled",
+  ].includes(order.status);
   const nextStatuses = getNextAllowedStatuses(order.status, isOwner);
   const overdue = isOrderOverdue(order);
   const statusMeta = ORDER_STATUS_META[order.status];
+
+  const packedLinesCount = order.items.filter((i) => i.is_packed).length;
+  const totalLinesCount = order.items.length;
+  const packedPercent =
+    totalLinesCount > 0
+      ? Math.round((packedLinesCount / totalLinesCount) * 100)
+      : 0;
+  const showDeposit = !isSchool || order.deposit_required > 0;
+  const grandTotal =
+    Number(order.total_rent) +
+    (showDeposit ? Number(order.deposit_required) : 0);
 
   const activeLink =
     order.tracking_link && order.tracking_link.is_active
@@ -226,6 +261,248 @@ export function OrderDetailClient({
     }
   }
 
+  async function handleToggleItemPacked(item: OrderItem) {
+    setItemBusyId(item.id);
+    setFeedback(null);
+    try {
+      const nextPacked = !item.is_packed;
+      const res = await fetch(
+        `/api/admin/orders/${order.id}/items/${item.id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ is_packed: nextPacked }),
+        }
+      );
+      const data = (await res.json()) as { order?: OrderDetail; error?: string };
+      if (!res.ok || !data.order) {
+        setFeedback({
+          type: "err",
+          text: data.error || "Could not update dress packing status.",
+        });
+      } else {
+        setOrder(data.order);
+      }
+    } finally {
+      setItemBusyId(null);
+    }
+  }
+
+  async function handleMoveItemGroup(itemId: string, groupId: string | null) {
+    setItemBusyId(itemId);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/orders/${order.id}/items/${itemId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ group_id: groupId, update_group: true }),
+      });
+      const data = (await res.json()) as { order?: OrderDetail; error?: string };
+      if (!res.ok || !data.order) {
+        setFeedback({
+          type: "err",
+          text: data.error || "Could not reassign group.",
+        });
+      } else {
+        setOrder(data.order);
+      }
+    } finally {
+      setItemBusyId(null);
+    }
+  }
+
+  async function handleCreateGroup(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newGroupName.trim()) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/orders/${order.id}/groups`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          group_name: newGroupName.trim(),
+          teacher_name: newTeacherName.trim() || null,
+          notes: newGroupNotes.trim() || null,
+        }),
+      });
+      const data = (await res.json()) as { order?: OrderDetail; error?: string };
+      if (!res.ok || !data.order) {
+        setFeedback({
+          type: "err",
+          text: data.error || "Could not add group.",
+        });
+      } else {
+        setOrder(data.order);
+        setNewGroupName("");
+        setNewTeacherName("");
+        setNewGroupNotes("");
+        setShowAddGroup(false);
+        setFeedback({
+          type: "ok",
+          text: "Added new teacher / dance group.",
+        });
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleUpdateGroupStatus(groupId: string, status: OrderStatus) {
+    setGroupBusyId(groupId);
+    setFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/admin/orders/${order.id}/groups/${groupId}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status }),
+        }
+      );
+      const data = (await res.json()) as { order?: OrderDetail; error?: string };
+      if (!res.ok || !data.order) {
+        setFeedback({
+          type: "err",
+          text: data.error || "Could not update group status.",
+        });
+      } else {
+        setOrder(data.order);
+        setFeedback({
+          type: "ok",
+          text: `Group updated to ${ORDER_STATUS_META[status].label}.`,
+        });
+      }
+    } finally {
+      setGroupBusyId(null);
+    }
+  }
+
+  async function handleDeleteGroup(groupId: string) {
+    setGroupBusyId(groupId);
+    setFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/admin/orders/${order.id}/groups/${groupId}`,
+        { method: "DELETE" }
+      );
+      const data = (await res.json()) as { order?: OrderDetail; error?: string };
+      if (!res.ok || !data.order) {
+        setFeedback({
+          type: "err",
+          text: data.error || "Could not remove group.",
+        });
+      } else {
+        setOrder(data.order);
+      }
+    } finally {
+      setGroupBusyId(null);
+    }
+  }
+
+  function renderCostumeRow(item: OrderItem) {
+    const isItemBusy = itemBusyId === item.id;
+    const itemMeta = ORDER_STATUS_META[item.item_status ?? order.status];
+    return (
+      <div
+        key={item.id}
+        className={`flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between ${
+          item.is_packed ? "bg-emerald-50/35 -mx-2 px-2 rounded-xl" : ""
+        }`}
+      >
+        <div className="flex items-start gap-2.5 min-w-0">
+          {canTogglePacking && (
+            <button
+              type="button"
+              disabled={isItemBusy}
+              onClick={() => handleToggleItemPacked(item)}
+              aria-label={
+                item.is_packed
+                  ? `Unmark ${item.costume_name_snapshot} as packed`
+                  : `Mark ${item.costume_name_snapshot} as packed`
+              }
+              className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
+                item.is_packed
+                  ? "border-emerald-300 bg-emerald-600 text-white shadow-2xs"
+                  : "border-ivory-300 bg-white text-peacock-900 hover:border-peacock-700 hover:bg-ivory-50"
+              }`}
+            >
+              <Check className="h-3 w-3" />
+              {isItemBusy ? "..." : item.is_packed ? "Packed" : "Pack"}
+            </button>
+          )}
+
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <p className="text-sm font-semibold text-peacock-900">
+                {item.costume_name_snapshot}
+              </p>
+              {item.rate_type === "purchase" && (
+                <span className="rounded bg-rani-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-rani-700">
+                  Purchase
+                </span>
+              )}
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${itemMeta.bg} ${itemMeta.text} ${itemMeta.border}`}
+              >
+                {itemMeta.label}
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {getCategoryLabel(item.category_snapshot)} · Size{" "}
+              <strong className="text-peacock-900">
+                {getSizeLabel(item.size_snapshot, item.size_label)}
+              </strong>{" "}
+              · Qty{" "}
+              <strong className="font-mono-num text-peacock-900">
+                {item.quantity}
+              </strong>
+            </p>
+            {(item.damaged_quantity > 0 || item.lost_quantity > 0) && (
+              <p className="mt-0.5 text-xs font-semibold text-rose-700">
+                Inspection: {item.returned_quantity} returned ·{" "}
+                {item.damaged_quantity} damaged · {item.lost_quantity} lost
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:flex-col sm:items-end">
+          <div className="text-right font-mono-num text-xs">
+            <p className="font-semibold text-peacock-900">
+              {item.rate_type === "purchase" ? "Buy " : "Rent "}
+              {formatINR(item.line_rent_total)}
+            </p>
+            {showDeposit && item.line_deposit_total > 0 && (
+              <p className="text-slate-500">
+                Dep {formatINR(item.line_deposit_total)}
+              </p>
+            )}
+          </div>
+
+          {order.groups && order.groups.length > 0 && canEditOrder && (
+            <select
+              aria-label="Assign to teacher or dance group"
+              disabled={isItemBusy}
+              value={item.group_id ?? ""}
+              onChange={(e) =>
+                handleMoveItemGroup(item.id, e.target.value || null)
+              }
+              className="rounded-lg border border-ivory-300 bg-ivory-50 px-2 py-1 text-[11px] text-peacock-900"
+            >
+              <option value="">Ungrouped</option>
+              {order.groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.group_name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   const currentStepIndex = ORDER_TIMELINE_STEPS.findIndex(
     (s) => s.status === order.status
   );
@@ -241,14 +518,25 @@ export function OrderDetailClient({
           Back to Orders
         </Link>
 
-        <Link
-          href={`/admin/orders/${order.id}/invoice`}
-          target="_blank"
-          className="inline-flex items-center gap-2 rounded-xl border border-peacock-900/20 bg-white px-4 py-2 text-xs font-semibold text-peacock-900 shadow-2xs transition hover:bg-ivory-50"
-        >
-          <Printer className="h-4 w-4 text-peacock-700" />
-          Printable Invoice
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          {canEditOrder && (
+            <Link
+              href={`/admin/orders/${order.id}/edit`}
+              className="inline-flex items-center gap-2 rounded-xl bg-peacock-900 px-4 py-2 text-xs font-semibold text-ivory-50 shadow-2xs transition hover:bg-peacock-800"
+            >
+              <Edit3 className="h-3.5 w-3.5 text-marigold-300" />
+              Edit Order (Dates / Qty / Dresses)
+            </Link>
+          )}
+          <Link
+            href={`/admin/orders/${order.id}/invoice`}
+            target="_blank"
+            className="inline-flex items-center gap-2 rounded-xl border border-peacock-900/20 bg-white px-4 py-2 text-xs font-semibold text-peacock-900 shadow-2xs transition hover:bg-ivory-50"
+          >
+            <Printer className="h-4 w-4 text-peacock-700" />
+            Printable Invoice
+          </Link>
+        </div>
       </div>
 
       {/* Header Card */}
@@ -407,48 +695,231 @@ export function OrderDetailClient({
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Left Column: Items, Private Notes, History */}
         <div className="space-y-6 lg:col-span-7">
-          {/* Costumes List */}
+          {/* Costumes List with Individual Packed Toggles & Teacher/Dance Groups */}
           <section className="rounded-2xl border border-ivory-300 bg-white p-5">
-            <h3 className="font-display text-lg font-semibold text-peacock-900">
-              Booked Costumes ({order.items.reduce((s, i) => s + i.quantity, 0)}{" "}
-              units)
-            </h3>
-            <div className="mt-3 divide-y divide-ivory-200">
-              {order.items.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div>
-                    <p className="text-sm font-semibold text-peacock-900">
-                      {item.costume_name_snapshot}
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      {getCategoryLabel(item.category_snapshot)} ·{" "}
-                      {getSizeLabel(item.size_snapshot)} · Qty{" "}
-                      <strong className="font-mono-num text-peacock-900">
-                        {item.quantity}
-                      </strong>
-                    </p>
-                    {(item.damaged_quantity > 0 || item.lost_quantity > 0) && (
-                      <p className="mt-0.5 text-xs font-semibold text-rose-700">
-                        Inspection: {item.returned_quantity} returned ·{" "}
-                        {item.damaged_quantity} damaged · {item.lost_quantity}{" "}
-                        lost
-                      </p>
-                    )}
-                  </div>
-                  <div className="text-right font-mono-num text-xs">
-                    <p className="font-semibold text-peacock-900">
-                      Rent {formatINR(item.line_rent_total)}
-                    </p>
-                    <p className="text-slate-500">
-                      Dep {formatINR(item.line_deposit_total)}
-                    </p>
-                  </div>
-                </div>
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-display text-lg font-semibold text-peacock-900">
+                  Costumes & Packing ({order.items.reduce((s, i) => s + i.quantity, 0)}{" "}
+                  units)
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Toggle <strong className="text-peacock-900">Pack</strong> on
+                  individual dresses or track status group-wise.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 font-mono-num text-xs font-bold text-emerald-800">
+                  <PackageCheck className="h-3.5 w-3.5" />
+                  {packedLinesCount} / {totalLinesCount} packed ({packedPercent}%)
+                </span>
+
+                {isSchool && canEditOrder && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAddGroup((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-peacock-700/25 bg-peacock-100/40 px-3 py-1.5 text-xs font-semibold text-peacock-900 hover:bg-peacock-100"
+                  >
+                    <FolderPlus className="h-3.5 w-3.5 text-peacock-700" />
+                    + Add Group
+                  </button>
+                )}
+              </div>
             </div>
+
+            {/* Packing Progress Bar */}
+            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-ivory-200">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-peacock-800 to-emerald-500 transition-all duration-300"
+                style={{ width: `${packedPercent}%` }}
+              />
+            </div>
+
+            {order.status === "booked" &&
+              totalLinesCount > 0 &&
+              packedLinesCount === totalLinesCount && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-950">
+                  <span className="font-semibold">
+                    All {totalLinesCount} costume lines are packed!
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => runTransition("packed")}
+                    className="rounded-lg bg-emerald-700 px-3 py-1 font-semibold text-white hover:bg-emerald-800"
+                  >
+                    Mark Entire Order Packed →
+                  </button>
+                </div>
+              )}
+
+            {/* Quick Add Group Form */}
+            {showAddGroup && (
+              <form
+                onSubmit={handleCreateGroup}
+                className="mt-4 space-y-2.5 rounded-2xl border border-peacock-700/20 bg-ivory-50 p-3.5"
+              >
+                <p className="text-xs font-semibold text-peacock-900">
+                  New Teacher / Dance Group
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <input
+                    required
+                    value={newGroupName}
+                    onChange={(e) => setNewGroupName(e.target.value)}
+                    placeholder="Dance / Group name (e.g. Garba Group A)"
+                    className="rounded-xl border border-ivory-300 bg-white px-3 py-2 text-xs outline-none focus:border-peacock-700"
+                  />
+                  <input
+                    value={newTeacherName}
+                    onChange={(e) => setNewTeacherName(e.target.value)}
+                    placeholder="Teacher name (optional)"
+                    className="rounded-xl border border-ivory-300 bg-white px-3 py-2 text-xs outline-none focus:border-peacock-700"
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    value={newGroupNotes}
+                    onChange={(e) => setNewGroupNotes(e.target.value)}
+                    placeholder="Optional internal group note..."
+                    className="flex-1 rounded-xl border border-ivory-300 bg-white px-3 py-2 text-xs outline-none focus:border-peacock-700"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="rounded-xl bg-peacock-900 px-3.5 py-2 text-xs font-semibold text-ivory-50 hover:bg-peacock-800"
+                  >
+                    Create
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Group-Wise Costume Cards */}
+            {order.groups && order.groups.length > 0 ? (
+              <div className="mt-4 space-y-4">
+                {order.groups.map((grp) => {
+                  const grpItems = order.items.filter(
+                    (i) => i.group_id === grp.id
+                  );
+                  const grpPacked = grpItems.filter((i) => i.is_packed).length;
+                  const grpMeta = ORDER_STATUS_META[grp.status];
+                  const isGrpBusy = groupBusyId === grp.id;
+                  return (
+                    <div
+                      key={grp.id}
+                      className="overflow-hidden rounded-2xl border border-ivory-300 bg-ivory-50/40"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ivory-200 bg-ivory-100/70 px-4 py-3">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Users className="h-4 w-4 text-peacock-700" />
+                            <span className="font-display text-sm font-semibold text-peacock-900">
+                              {grp.group_name}
+                            </span>
+                            {grp.teacher_name && (
+                              <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-ivory-300">
+                                {grp.teacher_name}
+                              </span>
+                            )}
+                            <span
+                              className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${grpMeta.bg} ${grpMeta.text} ${grpMeta.border}`}
+                            >
+                              {grpMeta.label}
+                            </span>
+                            <span className="font-mono-num text-[11px] text-slate-500">
+                              ({grpPacked}/{grpItems.length} packed)
+                            </span>
+                          </div>
+                          {grp.notes && (
+                            <p className="mt-0.5 text-[11px] text-slate-500">
+                              {grp.notes}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            aria-label={`Status for ${grp.group_name}`}
+                            disabled={isGrpBusy}
+                            value={grp.status}
+                            onChange={(e) =>
+                              handleUpdateGroupStatus(
+                                grp.id,
+                                e.target.value as OrderStatus
+                              )
+                            }
+                            className="rounded-lg border border-ivory-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-peacock-900"
+                          >
+                            <option value="booked">Booked</option>
+                            <option value="packed">Packed</option>
+                            <option value="delivered">Delivered</option>
+                            <option value="returned">Returned</option>
+                            <option value="cleaned">Cleaned</option>
+                            <option value="closed">Closed</option>
+                          </select>
+
+                          {grp.status === "booked" && (
+                            <button
+                              type="button"
+                              disabled={isGrpBusy}
+                              onClick={() =>
+                                handleUpdateGroupStatus(grp.id, "packed")
+                              }
+                              className="rounded-lg bg-peacock-900 px-2.5 py-1 text-[11px] font-semibold text-marigold-300 hover:bg-peacock-800"
+                            >
+                              Pack All
+                            </button>
+                          )}
+
+                          {canEditOrder && (
+                            <button
+                              type="button"
+                              disabled={isGrpBusy}
+                              onClick={() => handleDeleteGroup(grp.id)}
+                              title="Remove group (keeps costumes in order)"
+                              className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="divide-y divide-ivory-200 px-4 py-1">
+                        {grpItems.length === 0 ? (
+                          <p className="py-3 text-xs text-slate-500">
+                            No costumes assigned to this group yet. Use the group
+                            dropdown on any costume below or click Edit Order.
+                          </p>
+                        ) : (
+                          grpItems.map((item) => renderCostumeRow(item))
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {/* Ungrouped items if any exist alongside groups */}
+                {order.items.some((i) => !i.group_id) && (
+                  <div className="overflow-hidden rounded-2xl border border-ivory-200 bg-white">
+                    <div className="border-b border-ivory-200 bg-ivory-50 px-4 py-2 text-xs font-semibold text-slate-500">
+                      General / Ungrouped Costumes
+                    </div>
+                    <div className="divide-y divide-ivory-200 px-4 py-1">
+                      {order.items
+                        .filter((i) => !i.group_id)
+                        .map((item) => renderCostumeRow(item))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="mt-3 divide-y divide-ivory-200">
+                {order.items.map((item) => renderCostumeRow(item))}
+              </div>
+            )}
           </section>
 
           {/* Private Internal Notes & Student Roster */}
@@ -698,7 +1169,7 @@ export function OrderDetailClient({
 
             <dl className="mt-3 space-y-2 text-xs">
               <div className="flex justify-between">
-                <dt className="text-slate-500">Subtotal Rent</dt>
+                <dt className="text-slate-500">Subtotal Rent / Purchase</dt>
                 <dd className="font-mono-num font-medium">
                   {formatINR(order.subtotal_rent)}
                 </dd>
@@ -712,45 +1183,69 @@ export function OrderDetailClient({
                 </div>
               )}
               <div className="flex justify-between">
-                <dt className="text-slate-500">Net Rent</dt>
+                <dt className="text-slate-500">Rent / Net Charges</dt>
                 <dd className="font-mono-num font-semibold text-peacock-900">
                   {formatINR(order.total_rent)}
                 </dd>
               </div>
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Security Deposit Required</dt>
-                <dd className="font-mono-num font-semibold text-peacock-900">
-                  {formatINR(order.deposit_required)}
+              {showDeposit ? (
+                <div className="flex justify-between">
+                  <dt className="text-slate-500">Security Deposit</dt>
+                  <dd className="font-mono-num font-semibold text-peacock-900">
+                    {formatINR(order.deposit_required)}
+                  </dd>
+                </div>
+              ) : (
+                <div className="flex justify-between text-emerald-700">
+                  <dt>Security Deposit</dt>
+                  <dd className="font-semibold">Not required (School)</dd>
+                </div>
+              )}
+              <div className="flex justify-between border-t border-ivory-200 pt-2">
+                <dt className="font-semibold text-peacock-900">Total Amount</dt>
+                <dd className="font-mono-num font-bold text-peacock-950">
+                  {formatINR(grandTotal)}
                 </dd>
               </div>
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Late Fee</dt>
-                <dd className="font-mono-num text-rose-700">
-                  {formatINR(order.late_fee)}
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Damage / Loss Charge</dt>
-                <dd className="font-mono-num text-rose-700">
-                  {formatINR(order.damage_charge)}
-                </dd>
-              </div>
+              {order.late_fee > 0 && (
+                <div className="flex justify-between">
+                  <dt className="text-slate-500">Late Fee</dt>
+                  <dd className="font-mono-num text-rose-700">
+                    {formatINR(order.late_fee)}
+                  </dd>
+                </div>
+              )}
+              {order.damage_charge > 0 && (
+                <div className="flex justify-between">
+                  <dt className="text-slate-500">Damage / Loss Charge</dt>
+                  <dd className="font-mono-num text-rose-700">
+                    {formatINR(order.damage_charge)}
+                  </dd>
+                </div>
+              )}
               <div className="my-2 border-t border-ivory-200 pt-2 flex justify-between">
                 <dt className="text-slate-500">
-                  Collected (Adv {formatINR(order.advance_paid)} + Dep{" "}
-                  {formatINR(order.deposit_paid)} + Bal{" "}
-                  {formatINR(order.additional_rent_paid)})
+                  Booking / Paid Amount (Adv {formatINR(order.advance_paid)}
+                  {order.deposit_paid > 0
+                    ? ` + Dep ${formatINR(order.deposit_paid)}`
+                    : ""}
+                  {order.additional_rent_paid > 0
+                    ? ` + Bal ${formatINR(order.additional_rent_paid)}`
+                    : ""}
+                  )
                 </dt>
                 <dd className="font-mono-num font-semibold text-emerald-700">
                   {formatINR(order.financials.total_collected)}
                 </dd>
               </div>
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Deposit Refunded</dt>
-                <dd className="font-mono-num text-peacock-900">
-                  {formatINR(order.deposit_refunded)}
-                </dd>
-              </div>
+              {order.deposit_refunded > 0 && (
+                <div className="flex justify-between">
+                  <dt className="text-slate-500">Deposit Refunded</dt>
+                  <dd className="font-mono-num text-peacock-900">
+                    {formatINR(order.deposit_refunded)}
+                  </dd>
+                </div>
+              )}
 
               <div className="mt-3 rounded-xl bg-ivory-100 p-3">
                 {order.financials.balance_due > 0 ? (
@@ -919,9 +1414,15 @@ export function OrderDetailClient({
                     className="rounded-2xl border border-ivory-200 bg-ivory-50/70 p-3.5"
                   >
                     <p className="text-sm font-semibold text-peacock-900">
-                      {it.costume_name_snapshot} ({getSizeLabel(it.size_snapshot)}) —
-                      Booked: {it.quantity}
+                      {it.costume_name_snapshot} (
+                      {getSizeLabel(it.size_snapshot, it.size_label)}) — Booked:{" "}
+                      {it.quantity}
                     </p>
+                    {it.rate_type === "purchase" ? (
+                      <p className="mt-1.5 text-xs font-medium text-rani-700">
+                        Purchased outright — no return required.
+                      </p>
+                    ) : (
                     <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
                       <label>
                         <span className="text-slate-500">Returned Qty</span>
@@ -981,6 +1482,7 @@ export function OrderDetailClient({
                         />
                       </label>
                     </div>
+                    )}
                   </div>
                 );
               })}

@@ -1,6 +1,7 @@
 import { computeOrderFinancials, todayISO } from "./constants";
 import { localDb } from "./local-store";
 import { hashToken } from "./security";
+import { autoCategorizeSize, mapSizeToLegacyEnum } from "./sizing";
 import { createSupabaseAdminClient } from "./supabase/admin";
 import { isSupabaseConfigured } from "./supabase/config";
 import { createSupabaseServerClient } from "./supabase/server";
@@ -15,9 +16,11 @@ import type {
   FulfillmentMethod,
   Order,
   OrderDetail,
+  OrderGroup,
   OrderItem,
   OrderListItem,
   OrderPayment,
+  OrderRateType,
   OrderStatus,
   OrderStatusHistory,
   OwnerReportSummary,
@@ -26,6 +29,7 @@ import type {
   PublicTrackingPayload,
   ShopSettings,
   ShowcaseCostume,
+  SizeCategory,
   StockMovement,
   StockMovementType,
   TrackingLink,
@@ -115,6 +119,10 @@ export const repo = {
           if (!base) return null;
           return {
             ...base,
+            purchase_amount: Number(base.purchase_amount ?? 0),
+            size_category:
+              base.size_category ??
+              autoCategorizeSize(base.size_label || base.size),
             available_quantity: row.available_quantity,
             reserved_quantity: row.reserved_quantity,
             rented_quantity: row.rented_quantity,
@@ -122,7 +130,7 @@ export const repo = {
             is_low_stock: row.is_low_stock,
           };
         })
-        .filter((x): x is CostumeWithAvailability => x !== null);
+        .filter((x): x is NonNullable<typeof x> => x !== null);
     }
 
     return localDb.listCostumesWithAvailability(startDate, endDate, excludeOrderId);
@@ -182,7 +190,9 @@ export const repo = {
     name: string;
     sku?: string;
     category: CostumeCategory;
-    size: CostumeSize;
+    size?: CostumeSize;
+    size_label?: string;
+    size_category?: SizeCategory;
     description?: string | null;
     photo_url?: string | null;
     photo_path?: string | null;
@@ -192,10 +202,18 @@ export const repo = {
     lost_quantity?: number;
     low_stock_threshold?: number;
     rent_amount: number;
+    purchase_amount?: number;
     deposit_amount: number;
     is_featured?: boolean;
     created_by: string;
   }): Promise<Costume> {
+    const cleanSizeLabel = (input.size_label || input.size || "Free Size").trim();
+    const resolvedCategory: SizeCategory =
+      input.size_category ?? autoCategorizeSize(cleanSizeLabel);
+    const legacySize: CostumeSize =
+      input.size ?? mapSizeToLegacyEnum(cleanSizeLabel, resolvedCategory);
+    const purchaseAmount = Number(input.purchase_amount ?? 0);
+
     if (isSupabaseConfigured()) {
       const supabase = await createSupabaseServerClient();
       const catPrefix = input.category.slice(0, 4).toUpperCase();
@@ -209,7 +227,9 @@ export const repo = {
           sku,
           name: input.name.trim(),
           category: input.category,
-          size: input.size,
+          size: legacySize,
+          size_label: cleanSizeLabel,
+          size_category: resolvedCategory,
           description: input.description?.trim() || null,
           photo_url: input.photo_url || null,
           photo_path: input.photo_path || null,
@@ -219,6 +239,7 @@ export const repo = {
           lost_quantity: input.lost_quantity ?? 0,
           low_stock_threshold: input.low_stock_threshold ?? 2,
           rent_amount: input.rent_amount,
+          purchase_amount: purchaseAmount,
           deposit_amount: input.deposit_amount,
           is_featured: Boolean(input.is_featured),
           created_by: input.created_by,
@@ -238,7 +259,13 @@ export const repo = {
       return data as Costume;
     }
 
-    return localDb.createCostume(input);
+    return localDb.createCostume({
+      ...input,
+      size: legacySize,
+      size_label: cleanSizeLabel,
+      size_category: resolvedCategory,
+      purchase_amount: purchaseAmount,
+    });
   },
 
   async updateCostume(
@@ -249,6 +276,8 @@ export const repo = {
         | "name"
         | "category"
         | "size"
+        | "size_label"
+        | "size_category"
         | "description"
         | "photo_url"
         | "photo_path"
@@ -258,17 +287,30 @@ export const repo = {
         | "lost_quantity"
         | "low_stock_threshold"
         | "rent_amount"
+        | "purchase_amount"
         | "deposit_amount"
         | "is_featured"
         | "is_active"
       >
     >
   ): Promise<Costume> {
+    const normalizedUpdates = { ...updates };
+    if (normalizedUpdates.size_label !== undefined && normalizedUpdates.size_label !== null) {
+      const cleanLabel = normalizedUpdates.size_label.trim();
+      normalizedUpdates.size_label = cleanLabel;
+      const resolvedCat =
+        normalizedUpdates.size_category ?? autoCategorizeSize(cleanLabel);
+      normalizedUpdates.size_category = resolvedCat;
+      if (!normalizedUpdates.size) {
+        normalizedUpdates.size = mapSizeToLegacyEnum(cleanLabel, resolvedCat);
+      }
+    }
+
     if (isSupabaseConfigured()) {
       const supabase = await createSupabaseServerClient();
       const { data, error } = await supabase!
         .from("costumes")
-        .update(updates)
+        .update(normalizedUpdates)
         .eq("id", id)
         .select("*")
         .single();
@@ -276,7 +318,7 @@ export const repo = {
       return data as Costume;
     }
 
-    return localDb.updateCostume(id, updates);
+    return localDb.updateCostume(id, normalizedUpdates);
   },
 
   async adjustCostumeStock(input: {
@@ -352,14 +394,14 @@ export const repo = {
       const { data, error } = await supabase!
         .from("orders")
         .select(
-          "*, order_items(quantity), tracking_links(is_active, total_views, first_opened_at)"
+          "*, order_items(quantity, item_status), tracking_links(is_active, total_views, first_opened_at)"
         )
         .order("created_at", { ascending: false });
       if (error) throw new Error(error.message);
 
       return ((data ?? []) as Array<
         Order & {
-          order_items: Array<{ quantity: number }>;
+          order_items: Array<{ quantity: number; item_status?: OrderStatus }>;
           tracking_links: Array<{
             is_active: boolean;
             total_views: number;
@@ -368,10 +410,13 @@ export const repo = {
         }
       >).map((row) => {
         const activeLink = row.tracking_links?.find((l) => l.is_active);
+        const activeItems = (row.order_items ?? []).filter(
+          (i) => i.item_status !== "cancelled"
+        );
         return {
           ...row,
-          item_count: row.order_items?.length ?? 0,
-          total_units: (row.order_items ?? []).reduce(
+          item_count: activeItems.length,
+          total_units: activeItems.reduce(
             (sum, i) => sum + Number(i.quantity || 0),
             0
           ),
@@ -395,34 +440,43 @@ export const repo = {
         .single();
       if (error || !order) return null;
 
-      const [itemsRes, histRes, payRes, linksRes, visitsRes] = await Promise.all([
-        supabase!
-          .from("order_items")
-          .select("*")
-          .eq("order_id", orderId)
-          .order("created_at", { ascending: true }),
-        supabase!
-          .from("order_status_history")
-          .select("*, profile:profiles(full_name)")
-          .eq("order_id", orderId)
-          .order("created_at", { ascending: true }),
-        supabase!
-          .from("order_payments")
-          .select("*")
-          .eq("order_id", orderId)
-          .order("created_at", { ascending: true }),
-        supabase!
-          .from("tracking_links")
-          .select("*")
-          .eq("order_id", orderId)
-          .order("created_at", { ascending: false }),
-        supabase!
-          .from("tracking_visits")
-          .select("id, tracking_link_id, order_id, visited_at, device_type, browser_family, is_first_open")
-          .eq("order_id", orderId)
-          .order("visited_at", { ascending: false })
-          .limit(30),
-      ]);
+      const [groupsRes, itemsRes, histRes, payRes, linksRes, visitsRes] =
+        await Promise.all([
+          supabase!
+            .from("order_groups")
+            .select("*")
+            .eq("order_id", orderId)
+            .neq("status", "cancelled")
+            .order("sort_order", { ascending: true })
+            .order("created_at", { ascending: true }),
+          supabase!
+            .from("order_items")
+            .select("*")
+            .eq("order_id", orderId)
+            .neq("item_status", "cancelled")
+            .order("created_at", { ascending: true }),
+          supabase!
+            .from("order_status_history")
+            .select("*, profile:profiles(full_name)")
+            .eq("order_id", orderId)
+            .order("created_at", { ascending: true }),
+          supabase!
+            .from("order_payments")
+            .select("*")
+            .eq("order_id", orderId)
+            .order("created_at", { ascending: true }),
+          supabase!
+            .from("tracking_links")
+            .select("*")
+            .eq("order_id", orderId)
+            .order("created_at", { ascending: false }),
+          supabase!
+            .from("tracking_visits")
+            .select("id, tracking_link_id, order_id, visited_at, device_type, browser_family, is_first_open")
+            .eq("order_id", orderId)
+            .order("visited_at", { ascending: false })
+            .limit(30),
+        ]);
 
       const links = (linksRes.data ?? []) as TrackingLink[];
       const tracking_link = links.find((l) => l.is_active) ?? links[0] ?? null;
@@ -435,6 +489,7 @@ export const repo = {
 
       return {
         ...(order as Order),
+        groups: (groupsRes.data ?? []) as OrderGroup[],
         items: (itemsRes.data ?? []) as OrderItem[],
         history,
         payments: (payRes.data ?? []) as OrderPayment[],
@@ -460,16 +515,30 @@ export const repo = {
     pickup_date: string;
     return_date: string;
     fulfillment_method: FulfillmentMethod;
+    initial_status?: "booked" | "delivered";
     discount_amount?: number;
+    deposit_override?: number | null;
     advance_paid?: number;
     deposit_paid?: number;
     payment_method?: PaymentMethod;
-    items: Array<{ costume_id: string; quantity: number }>;
+    groups?: Array<{
+      temp_key: string;
+      group_name: string;
+      teacher_name?: string | null;
+      notes?: string | null;
+    }>;
+    items: Array<{
+      costume_id: string;
+      quantity: number;
+      rate_type?: OrderRateType;
+      unit_rate?: number | null;
+      group_key?: string | null;
+    }>;
     user_id: string;
   }) {
     if (isSupabaseConfigured()) {
       const supabase = await createSupabaseServerClient();
-      const { data, error } = await supabase!.rpc("create_order_atomic", {
+      const { data, error } = await supabase!.rpc("create_order_atomic_v2", {
         p_customer_type: input.customer_type,
         p_customer_name: input.customer_name,
         p_organization_name: input.organization_name ?? null,
@@ -487,16 +556,233 @@ export const repo = {
         p_deposit_paid: input.deposit_paid ?? 0,
         p_payment_method: input.payment_method ?? "cash",
         p_items: input.items,
+        p_initial_status: input.initial_status ?? "booked",
+        p_groups: input.groups ?? [],
+        p_deposit_override:
+          input.customer_type === "school"
+            ? 0
+            : input.deposit_override !== undefined
+              ? input.deposit_override
+              : null,
       });
       if (error) throw new Error(error.message);
       return data as {
         order_id: string;
         order_number: string;
         tracking_token: string;
+        status?: OrderStatus;
       };
     }
 
     return localDb.createOrderAtomic(input);
+  },
+
+  async updateOrderAtomic(input: {
+    order_id: string;
+    customer_name: string;
+    organization_name?: string | null;
+    customer_phone: string;
+    customer_address?: string | null;
+    student_names?: string | null;
+    internal_notes?: string | null;
+    event_name?: string | null;
+    event_date: string;
+    pickup_date: string;
+    return_date: string;
+    fulfillment_method: FulfillmentMethod;
+    discount_amount?: number;
+    deposit_override?: number | null;
+    groups?: Array<{
+      id?: string | null;
+      temp_key: string;
+      group_name: string;
+      teacher_name?: string | null;
+      notes?: string | null;
+    }>;
+    items: Array<{
+      id?: string | null;
+      costume_id: string;
+      quantity: number;
+      rate_type?: OrderRateType;
+      unit_rate?: number | null;
+      group_key?: string | null;
+    }>;
+    user_id: string;
+  }): Promise<OrderDetail> {
+    if (isSupabaseConfigured()) {
+      const supabase = await createSupabaseServerClient();
+      const { data, error } = await supabase!.rpc("update_order_atomic", {
+        p_order_id: input.order_id,
+        p_customer_name: input.customer_name,
+        p_organization_name: input.organization_name ?? null,
+        p_customer_phone: input.customer_phone,
+        p_customer_address: input.customer_address ?? null,
+        p_student_names: input.student_names ?? null,
+        p_internal_notes: input.internal_notes ?? null,
+        p_event_name: input.event_name ?? null,
+        p_event_date: input.event_date,
+        p_pickup_date: input.pickup_date,
+        p_return_date: input.return_date,
+        p_fulfillment_method: input.fulfillment_method,
+        p_discount_amount: input.discount_amount ?? 0,
+        p_items: input.items,
+        p_groups: input.groups ?? [],
+        p_deposit_override:
+          input.deposit_override !== undefined ? input.deposit_override : null,
+      });
+      if (error) throw new Error(error.message);
+
+      const res = data as {
+        removed_item_ids?: string[];
+        removed_group_ids?: string[];
+      } | null;
+
+      if (res?.removed_item_ids?.length) {
+        await supabase!
+          .from("order_items")
+          .delete()
+          .eq("order_id", input.order_id)
+          .in("id", res.removed_item_ids);
+      }
+      if (res?.removed_group_ids?.length) {
+        await supabase!
+          .from("order_groups")
+          .delete()
+          .eq("order_id", input.order_id)
+          .in("id", res.removed_group_ids);
+      }
+
+      const detail = await this.getOrderDetail(input.order_id);
+      if (!detail) throw new Error("Order not found after update.");
+      return detail;
+    }
+
+    return localDb.updateOrderAtomic(input);
+  },
+
+  async toggleOrderItemStatus(input: {
+    order_id: string;
+    item_id: string;
+    is_packed?: boolean;
+    item_status?: OrderStatus;
+    group_id?: string | null;
+    update_group?: boolean;
+  }): Promise<OrderDetail> {
+    if (isSupabaseConfigured()) {
+      const supabase = await createSupabaseServerClient();
+      const { error } = await supabase!.rpc("toggle_order_item_status", {
+        p_order_id: input.order_id,
+        p_item_id: input.item_id,
+        p_is_packed: input.is_packed ?? null,
+        p_item_status: input.item_status ?? null,
+        p_group_id: input.group_id ?? null,
+        p_update_group: Boolean(input.update_group),
+      });
+      if (error) throw new Error(error.message);
+      const detail = await this.getOrderDetail(input.order_id);
+      if (!detail) throw new Error("Order not found.");
+      return detail;
+    }
+
+    return localDb.toggleOrderItemStatus(input);
+  },
+
+  async createOrderGroup(input: {
+    order_id: string;
+    group_name: string;
+    teacher_name?: string | null;
+    notes?: string | null;
+  }): Promise<OrderDetail> {
+    if (isSupabaseConfigured()) {
+      const supabase = await createSupabaseServerClient();
+      const { data: existing } = await supabase!
+        .from("order_groups")
+        .select("sort_order")
+        .eq("order_id", input.order_id)
+        .order("sort_order", { ascending: false })
+        .limit(1);
+      const nextSort = ((existing?.[0]?.sort_order as number | undefined) ?? 0) + 1;
+
+      const { error } = await supabase!.from("order_groups").insert({
+        order_id: input.order_id,
+        group_name: input.group_name.trim(),
+        teacher_name: input.teacher_name?.trim() || null,
+        notes: input.notes?.trim() || null,
+        status: "booked",
+        sort_order: nextSort,
+      });
+      if (error) throw new Error(error.message);
+      const detail = await this.getOrderDetail(input.order_id);
+      if (!detail) throw new Error("Order not found.");
+      return detail;
+    }
+
+    return localDb.createOrderGroup(input);
+  },
+
+  async updateOrderGroup(input: {
+    order_id: string;
+    group_id: string;
+    status?: OrderStatus;
+    group_name?: string;
+    teacher_name?: string | null;
+    notes?: string | null;
+  }): Promise<OrderDetail> {
+    if (isSupabaseConfigured()) {
+      const supabase = await createSupabaseServerClient();
+      if (input.status) {
+        const { error } = await supabase!.rpc("update_order_group_status", {
+          p_order_id: input.order_id,
+          p_group_id: input.group_id,
+          p_status: input.status,
+        });
+        if (error) throw new Error(error.message);
+      }
+      if (
+        input.group_name !== undefined ||
+        input.teacher_name !== undefined ||
+        input.notes !== undefined
+      ) {
+        const patch: Record<string, unknown> = {};
+        if (input.group_name !== undefined) patch.group_name = input.group_name.trim();
+        if (input.teacher_name !== undefined)
+          patch.teacher_name = input.teacher_name?.trim() || null;
+        if (input.notes !== undefined) patch.notes = input.notes?.trim() || null;
+        const { error } = await supabase!
+          .from("order_groups")
+          .update(patch)
+          .eq("id", input.group_id)
+          .eq("order_id", input.order_id);
+        if (error) throw new Error(error.message);
+      }
+      const detail = await this.getOrderDetail(input.order_id);
+      if (!detail) throw new Error("Order not found.");
+      return detail;
+    }
+
+    return localDb.updateOrderGroup(input);
+  },
+
+  async deleteOrderGroup(orderId: string, groupId: string): Promise<OrderDetail> {
+    if (isSupabaseConfigured()) {
+      const supabase = await createSupabaseServerClient();
+      await supabase!
+        .from("order_items")
+        .update({ group_id: null })
+        .eq("order_id", orderId)
+        .eq("group_id", groupId);
+      const { error } = await supabase!
+        .from("order_groups")
+        .delete()
+        .eq("id", groupId)
+        .eq("order_id", orderId);
+      if (error) throw new Error(error.message);
+      const detail = await this.getOrderDetail(orderId);
+      if (!detail) throw new Error("Order not found.");
+      return detail;
+    }
+
+    return localDb.deleteOrderGroup(orderId, groupId);
   },
 
   async transitionOrderStatus(input: {

@@ -30,11 +30,23 @@ const SIZE_ENUM = z.enum([
   "free_size",
 ]);
 
+const SIZE_CATEGORY_ENUM = z.enum([
+  "toddler",
+  "kids_junior",
+  "kids_senior",
+  "pre_teen",
+  "adult",
+  "free_size",
+  "custom",
+]);
+
 const createCostumeSchema = z.object({
   name: z.string().min(2, "Costume name must be at least 2 characters.").max(140),
   sku: z.string().max(40).optional(),
   category: CATEGORY_ENUM,
-  size: SIZE_ENUM,
+  size: SIZE_ENUM.optional(),
+  size_label: z.string().min(1, "Size is required.").max(60).optional(),
+  size_category: SIZE_CATEGORY_ENUM.optional(),
   description: z.string().max(600).optional().nullable(),
   photo_url: z.string().max(500).optional().nullable(),
   photo_path: z.string().max(300).optional().nullable(),
@@ -44,6 +56,7 @@ const createCostumeSchema = z.object({
   lost_quantity: z.number().int().min(0).max(5000).optional(),
   low_stock_threshold: z.number().int().min(0).max(500).optional(),
   rent_amount: z.number().min(0).max(500000),
+  purchase_amount: z.number().min(0).max(500000).optional().default(0),
   deposit_amount: z.number().min(0).max(500000),
   is_featured: z.boolean().optional(),
 });
@@ -84,6 +97,13 @@ export async function POST(request: Request) {
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message || "Invalid costume details." },
+        { status: 400 }
+      );
+    }
+
+    if (!parsed.data.size_label && !parsed.data.size) {
+      return NextResponse.json(
+        { error: "Please enter a costume size." },
         { status: 400 }
       );
     }

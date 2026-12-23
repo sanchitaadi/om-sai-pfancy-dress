@@ -1,8 +1,9 @@
-// Om Sai Fancy Dress — Security-First Service Worker
-// Caches ONLY static public assets & the branded /offline fallback.
-// NEVER caches /api/**, /admin/**, /login, or private /track/** pages.
+// Om Sai Fancy Dress — Security-First Service Worker (v2)
+// Caches ONLY static public images/icons & the branded /offline fallback.
+// NEVER caches /api/**, /admin/**, /login, /track/**, or /_next/static/** JS bundles
+// (letting Next.js / browser HTTP caching handle immutable build chunks safely).
 
-const CACHE_NAME = "osfd-static-v1";
+const CACHE_NAME = "osfd-static-v2";
 const PRECACHE_URLS = [
   "/offline",
   "/icons/icon-192.png",
@@ -34,11 +35,9 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-function isCacheableStaticAsset(pathname) {
+function isCacheablePublicMedia(pathname) {
   return (
-    pathname.startsWith("/_next/static/") ||
-    pathname.startsWith("/icons/") ||
-    pathname.startsWith("/costumes/")
+    pathname.startsWith("/icons/") || pathname.startsWith("/costumes/")
   );
 }
 
@@ -49,8 +48,13 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never intercept or cache API calls, SSE streams, or private endpoints
-  if (url.pathname.startsWith("/api/")) return;
+  // Never intercept API calls, Next.js build chunks, or private endpoints
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/_next/")
+  ) {
+    return;
+  }
 
   // Navigation requests: always try live network first; show /offline if offline
   if (request.mode === "navigate") {
@@ -69,8 +73,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Cache-first with background refresh ONLY for immutable public static assets
-  if (isCacheableStaticAsset(url.pathname)) {
+  // Stale-while-revalidate ONLY for static icons & costume illustrations
+  if (isCacheablePublicMedia(url.pathname)) {
     event.respondWith(
       caches.match(request).then((cached) => {
         const networkFetch = fetch(request)

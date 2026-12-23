@@ -10,6 +10,7 @@ import {
   getCategoryLabel,
   getSizeLabel,
 } from "@/lib/constants";
+import { autoCategorizeSize, getSizeCategoryMeta } from "@/lib/sizing";
 import { repo } from "@/lib/repository";
 
 export const dynamic = "force-dynamic";
@@ -56,8 +57,27 @@ export default async function CostumeDetailPage({
             <span className="rounded-full bg-peacock-100 px-2.5 py-0.5 text-xs font-medium text-peacock-900">
               {getCategoryLabel(costume.category)}
             </span>
-            <span className="rounded-full bg-ivory-200 px-2.5 py-0.5 text-xs font-medium text-peacock-900">
-              {getSizeLabel(costume.size)}
+            <span className="rounded-full bg-ivory-200 px-2.5 py-0.5 text-xs font-semibold text-peacock-900">
+              Size: {getSizeLabel(costume.size, costume.size_label)}
+            </span>
+            <span
+              className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                getSizeCategoryMeta(
+                  costume.size_category ??
+                    autoCategorizeSize(
+                      getSizeLabel(costume.size, costume.size_label)
+                    )
+                ).badgeClass
+              }`}
+            >
+              {
+                getSizeCategoryMeta(
+                  costume.size_category ??
+                    autoCategorizeSize(
+                      getSizeLabel(costume.size, costume.size_label)
+                    )
+                ).label
+              }
             </span>
           </div>
           <h2 className="mt-2 font-display text-2xl font-semibold text-peacock-900">
@@ -68,13 +88,21 @@ export default async function CostumeDetailPage({
           )}
           <div className="mt-4 flex flex-wrap gap-6 font-mono-num text-sm">
             <div>
-              <span className="text-xs text-slate-500">Rent / rental</span>
+              <span className="text-xs text-slate-500">Rental Rate</span>
               <p className="font-bold text-peacock-900">
                 {formatINR(costume.rent_amount)}
               </p>
             </div>
             <div>
-              <span className="text-xs text-slate-500">Security Deposit</span>
+              <span className="text-xs text-slate-500">Purchasing Rate</span>
+              <p className="font-bold text-rani-700">
+                {formatINR(costume.purchase_amount ?? 0)}
+              </p>
+            </div>
+            <div>
+              <span className="text-xs text-slate-500">
+                Individual Security Deposit
+              </span>
               <p className="font-bold text-peacock-900">
                 {formatINR(costume.deposit_amount)}
               </p>

@@ -24,6 +24,17 @@ export type CostumeSize =
   | "XXL"
   | "free_size";
 
+export type SizeCategory =
+  | "toddler"
+  | "kids_junior"
+  | "kids_senior"
+  | "pre_teen"
+  | "adult"
+  | "free_size"
+  | "custom";
+
+export type OrderRateType = "rental" | "purchase";
+
 export type CustomerType = "school" | "individual";
 
 export type OrderStatus =
@@ -90,6 +101,8 @@ export interface Costume {
   name: string;
   category: CostumeCategory;
   size: CostumeSize;
+  size_label?: string | null;
+  size_category?: SizeCategory;
   description: string | null;
   photo_url: string | null;
   photo_path: string | null;
@@ -99,6 +112,7 @@ export interface Costume {
   lost_quantity: number;
   low_stock_threshold: number;
   rent_amount: number;
+  purchase_amount: number;
   deposit_amount: number;
   is_featured: boolean;
   is_active: boolean;
@@ -165,18 +179,36 @@ export interface Order {
   updated_at: string;
 }
 
+export interface OrderGroup {
+  id: string;
+  order_id: string;
+  group_name: string;
+  teacher_name: string | null;
+  notes: string | null;
+  status: OrderStatus;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface OrderItem {
   id: string;
   order_id: string;
+  group_id: string | null;
   costume_id: string;
   costume_name_snapshot: string;
   category_snapshot: CostumeCategory;
   size_snapshot: CostumeSize;
+  size_label?: string | null;
   quantity: number;
+  rate_type: OrderRateType;
   unit_rent: number;
   unit_deposit: number;
   line_rent_total: number;
   line_deposit_total: number;
+  is_packed: boolean;
+  packed_at: string | null;
+  item_status: OrderStatus;
   returned_quantity: number;
   damaged_quantity: number;
   lost_quantity: number;
@@ -250,6 +282,7 @@ export interface OrderFinancials {
 }
 
 export interface OrderDetail extends Order {
+  groups: OrderGroup[];
   items: OrderItem[];
   history: OrderStatusHistory[];
   payments: OrderPayment[];
@@ -266,11 +299,22 @@ export interface OrderListItem extends Order {
   tracking_first_opened_at: string | null;
 }
 
+export interface PublicTrackingGroup {
+  id: string;
+  group_name: string;
+  status: OrderStatus;
+}
+
 export interface PublicTrackingItem {
   name: string;
   category: CostumeCategory;
-  size: CostumeSize;
+  size: string;
   quantity: number;
+  rate_type?: OrderRateType;
+  is_packed?: boolean;
+  item_status?: OrderStatus;
+  group_id?: string | null;
+  group_name?: string | null;
 }
 
 export interface PublicTrackingTimelineEntry {
@@ -288,6 +332,7 @@ export interface PublicTrackingPayload {
   pickup_date?: string;
   return_date?: string;
   fulfillment_method?: FulfillmentMethod;
+  groups?: PublicTrackingGroup[];
   items?: PublicTrackingItem[];
   timeline?: PublicTrackingTimelineEntry[];
   total_rent?: number;

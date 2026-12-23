@@ -9,6 +9,7 @@ import {
   Shirt,
 } from "lucide-react";
 import Link from "next/link";
+import { DashboardRateLookupClient } from "@/components/admin/DashboardRateLookupClient";
 import { requireAuth } from "@/lib/auth";
 import {
   ORDER_STATUS_META,
@@ -342,6 +343,9 @@ export default async function AdminDashboardPage({
           </section>
         </div>
       </div>
+
+      {/* Counter Rate Sheet (Rental vs Purchasing Rate) */}
+      <DashboardRateLookupClient costumes={costumes} />
 
       {/* Recent Tracking Activity */}
       <section className="rounded-2xl border border-ivory-300 bg-white p-5">

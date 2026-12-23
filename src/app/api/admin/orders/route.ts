@@ -16,18 +16,34 @@ const createOrderSchema = z.object({
   pickup_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid pickup date."),
   return_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid return date."),
   fulfillment_method: z.enum(["pickup", "delivery"]).default("pickup"),
+  initial_status: z.enum(["booked", "delivered"]).optional().default("booked"),
   discount_amount: z.number().min(0).max(500000).optional().default(0),
+  deposit_override: z.number().min(0).max(500000).optional().nullable(),
   advance_paid: z.number().min(0).max(500000).optional().default(0),
   deposit_paid: z.number().min(0).max(500000).optional().default(0),
   payment_method: z
     .enum(["cash", "upi", "card", "bank_transfer"])
     .optional()
     .default("cash"),
+  groups: z
+    .array(
+      z.object({
+        temp_key: z.string().min(1).max(60),
+        group_name: z.string().min(1, "Group name is required.").max(120),
+        teacher_name: z.string().max(120).optional().nullable(),
+        notes: z.string().max(400).optional().nullable(),
+      })
+    )
+    .optional()
+    .default([]),
   items: z
     .array(
       z.object({
         costume_id: z.string().uuid("Invalid costume ID."),
         quantity: z.number().int().min(1).max(500),
+        rate_type: z.enum(["rental", "purchase"]).optional().default("rental"),
+        unit_rate: z.number().min(0).max(500000).optional().nullable(),
+        group_key: z.string().max(60).optional().nullable(),
       })
     )
     .min(1, "Please add at least one costume."),

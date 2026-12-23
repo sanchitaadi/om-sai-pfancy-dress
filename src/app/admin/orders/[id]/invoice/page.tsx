@@ -30,6 +30,16 @@ export default async function OrderInvoicePage({
 
   if (!order) notFound();
 
+  const isSchool = order.customer_type === "school";
+  const showDeposit = !isSchool || order.deposit_required > 0;
+  const groupNameById = new Map(
+    (order.groups ?? []).map((g) => [
+      g.id,
+      g.teacher_name ? `${g.group_name} (${g.teacher_name})` : g.group_name,
+    ])
+  );
+  const grandTotal = Number(order.total_rent) + (showDeposit ? Number(order.deposit_required) : 0);
+
   return (
     <div className="mx-auto max-w-4xl space-y-4">
       <div className="no-print flex items-center justify-between">
@@ -134,41 +144,58 @@ export default async function OrderInvoicePage({
             <thead>
               <tr className="border-b border-peacock-900/20 text-[11px] uppercase tracking-wider text-slate-500">
                 <th className="py-2.5">#</th>
-                <th className="py-2.5">Costume & Category</th>
+                <th className="py-2.5">Costume & Details</th>
                 <th className="py-2.5">Size</th>
                 <th className="py-2.5 text-right">Qty</th>
-                <th className="py-2.5 text-right">Rent / Pc</th>
-                <th className="py-2.5 text-right">Dep / Pc</th>
-                <th className="py-2.5 text-right">Rent Total</th>
+                <th className="py-2.5 text-right">Rate / Pc</th>
+                {showDeposit && (
+                  <th className="py-2.5 text-right">Dep / Pc</th>
+                )}
+                <th className="py-2.5 text-right">Line Total</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-ivory-200">
-              {order.items.map((item, idx) => (
-                <tr key={item.id}>
-                  <td className="py-3 font-mono-num text-slate-400">{idx + 1}</td>
-                  <td className="py-3">
-                    <p className="font-semibold text-peacock-900">
-                      {item.costume_name_snapshot}
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      {getCategoryLabel(item.category_snapshot)}
-                    </p>
-                  </td>
-                  <td className="py-3">{getSizeLabel(item.size_snapshot)}</td>
-                  <td className="py-3 text-right font-mono-num font-semibold">
-                    {item.quantity}
-                  </td>
-                  <td className="py-3 text-right font-mono-num">
-                    {formatINR(item.unit_rent)}
-                  </td>
-                  <td className="py-3 text-right font-mono-num">
-                    {formatINR(item.unit_deposit)}
-                  </td>
-                  <td className="py-3 text-right font-mono-num font-semibold text-peacock-900">
-                    {formatINR(item.line_rent_total)}
-                  </td>
-                </tr>
-              ))}
+              {order.items.map((item, idx) => {
+                const grpLabel = item.group_id
+                  ? groupNameById.get(item.group_id)
+                  : null;
+                return (
+                  <tr key={item.id}>
+                    <td className="py-3 font-mono-num text-slate-400">{idx + 1}</td>
+                    <td className="py-3">
+                      <p className="font-semibold text-peacock-900">
+                        {item.costume_name_snapshot}
+                        {item.rate_type === "purchase" && (
+                          <span className="ml-1.5 rounded bg-rani-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-rani-700">
+                            Purchase
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {getCategoryLabel(item.category_snapshot)}
+                        {grpLabel ? ` · Group: ${grpLabel}` : ""}
+                      </p>
+                    </td>
+                    <td className="py-3">
+                      {getSizeLabel(item.size_snapshot, item.size_label)}
+                    </td>
+                    <td className="py-3 text-right font-mono-num font-semibold">
+                      {item.quantity}
+                    </td>
+                    <td className="py-3 text-right font-mono-num">
+                      {formatINR(item.unit_rent)}
+                    </td>
+                    {showDeposit && (
+                      <td className="py-3 text-right font-mono-num">
+                        {formatINR(item.unit_deposit)}
+                      </td>
+                    )}
+                    <td className="py-3 text-right font-mono-num font-semibold text-peacock-900">
+                      {formatINR(item.line_rent_total)}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </section>
@@ -223,14 +250,25 @@ export default async function OrderInvoicePage({
               </div>
             )}
             <div className="flex justify-between font-semibold">
-              <span>Net Rent</span>
+              <span>Rent / Costume Charges</span>
               <span className="font-mono-num">{formatINR(order.total_rent)}</span>
             </div>
-            <div className="flex justify-between">
-              <span className="text-slate-600">Security Deposit Required</span>
-              <span className="font-mono-num">
-                {formatINR(order.deposit_required)}
-              </span>
+            {showDeposit ? (
+              <div className="flex justify-between">
+                <span className="text-slate-600">Security Deposit</span>
+                <span className="font-mono-num">
+                  {formatINR(order.deposit_required)}
+                </span>
+              </div>
+            ) : (
+              <div className="flex justify-between text-emerald-700">
+                <span>Security Deposit</span>
+                <span className="font-medium">Not required (School)</span>
+              </div>
+            )}
+            <div className="flex justify-between border-t border-ivory-200 pt-1.5 font-semibold text-peacock-900">
+              <span>Total Amount</span>
+              <span className="font-mono-num">{formatINR(grandTotal)}</span>
             </div>
             {order.late_fee > 0 && (
               <div className="flex justify-between text-rose-700">
@@ -247,7 +285,7 @@ export default async function OrderInvoicePage({
               </div>
             )}
             <div className="flex justify-between border-t border-ivory-300 pt-2">
-              <span className="text-slate-600">Total Collected</span>
+              <span className="text-slate-600">Booking / Paid Amount</span>
               <span className="font-mono-num font-semibold text-emerald-700">
                 {formatINR(order.financials.total_collected)}
               </span>

@@ -33,6 +33,18 @@ const updateCostumeSchema = z.object({
       "free_size",
     ])
     .optional(),
+  size_label: z.string().min(1).max(60).optional(),
+  size_category: z
+    .enum([
+      "toddler",
+      "kids_junior",
+      "kids_senior",
+      "pre_teen",
+      "adult",
+      "free_size",
+      "custom",
+    ])
+    .optional(),
   description: z.string().max(600).optional().nullable(),
   photo_url: z.string().max(500).optional().nullable(),
   photo_path: z.string().max(300).optional().nullable(),
@@ -42,6 +54,7 @@ const updateCostumeSchema = z.object({
   lost_quantity: z.number().int().min(0).max(5000).optional(),
   low_stock_threshold: z.number().int().min(0).max(500).optional(),
   rent_amount: z.number().min(0).max(500000).optional(),
+  purchase_amount: z.number().min(0).max(500000).optional(),
   deposit_amount: z.number().min(0).max(500000).optional(),
   is_featured: z.boolean().optional(),
   is_active: z.boolean().optional(),

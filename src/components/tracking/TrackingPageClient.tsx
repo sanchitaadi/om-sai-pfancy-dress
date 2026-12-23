@@ -511,43 +511,168 @@ export function TrackingPageClient({ token, data, stageSlot }: Props) {
             </span>
           </div>
 
-          <div className="mt-4 space-y-2.5">
-            {(data.items ?? []).map((item, idx) => {
-              const catAccent =
-                COSTUME_CATEGORIES.find((c) => c.value === item.category)
-                  ?.accent ?? "#114B5F";
-              return (
-                <div
-                  key={`${item.name}-${idx}`}
-                  className="flex items-center justify-between gap-3 rounded-2xl border border-ivory-200 bg-ivory-50/70 px-4 py-3.5"
-                >
-                  <div className="flex min-w-0 items-center gap-3">
+          <div className="mt-4 space-y-3">
+            {data.groups && data.groups.length > 0 ? (
+              <>
+                {data.groups.map((grp) => {
+                  const grpItems = (data.items ?? []).filter(
+                    (i) => i.group_id === grp.id
+                  );
+                  const grpMeta = ORDER_STATUS_META[grp.status] ?? statusMeta;
+                  return (
                     <div
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-ivory-50 shadow-xs"
-                      style={{ backgroundColor: catAccent }}
+                      key={grp.id}
+                      className="overflow-hidden rounded-2xl border border-ivory-200 bg-ivory-50/60"
                     >
-                      <Shirt className="h-4 w-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-peacock-900">
-                        {item.name}
-                      </p>
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <span className="rounded-full bg-white px-2.5 py-0.5 font-medium text-slate-600 ring-1 ring-ivory-300">
-                          {getCategoryLabel(item.category)}
-                        </span>
-                        <span className="rounded-full bg-white px-2.5 py-0.5 font-medium text-peacock-900 ring-1 ring-ivory-300">
-                          Size: {getSizeLabel(item.size)}
+                      <div className="flex items-center justify-between gap-2 border-b border-ivory-200 bg-ivory-100/70 px-4 py-2.5">
+                        <p className="font-display text-sm font-semibold text-peacock-900">
+                          {grp.group_name}
+                        </p>
+                        <span
+                          className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${grpMeta.bg} ${grpMeta.text} ${grpMeta.border}`}
+                        >
+                          {grpMeta.label}
                         </span>
                       </div>
+                      <div className="space-y-2 p-3">
+                        {grpItems.map((item, idx) => {
+                          const catAccent =
+                            COSTUME_CATEGORIES.find(
+                              (c) => c.value === item.category
+                            )?.accent ?? "#114B5F";
+                          return (
+                            <div
+                              key={`${grp.id}-${item.name}-${idx}`}
+                              className="flex items-center justify-between gap-3 rounded-xl border border-ivory-200 bg-white px-3.5 py-2.5"
+                            >
+                              <div className="flex min-w-0 items-center gap-3">
+                                <div
+                                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-ivory-50"
+                                  style={{ backgroundColor: catAccent }}
+                                >
+                                  <Shirt className="h-4 w-4" />
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="truncate text-sm font-semibold text-peacock-900">
+                                    {item.name}
+                                  </p>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                                    <span className="rounded-full bg-ivory-50 px-2 py-0.5 font-medium text-peacock-900 ring-1 ring-ivory-300">
+                                      Size: {getSizeLabel(item.size)}
+                                    </span>
+                                    {item.is_packed && (
+                                      <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                                        <Check className="h-2.5 w-2.5" />
+                                        Packed
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                              <span className="shrink-0 rounded-xl bg-peacock-900 px-3 py-1 font-mono-num text-xs font-bold text-marigold-300">
+                                × {item.quantity}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
+                  );
+                })}
+                {(data.items ?? []).filter((i) => !i.group_id).length > 0 && (
+                  <div className="space-y-2">
+                    {(data.items ?? [])
+                      .filter((i) => !i.group_id)
+                      .map((item, idx) => {
+                        const catAccent =
+                          COSTUME_CATEGORIES.find(
+                            (c) => c.value === item.category
+                          )?.accent ?? "#114B5F";
+                        return (
+                          <div
+                            key={`ungrouped-${item.name}-${idx}`}
+                            className="flex items-center justify-between gap-3 rounded-2xl border border-ivory-200 bg-ivory-50/70 px-4 py-3.5"
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <div
+                                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-ivory-50 shadow-xs"
+                                style={{ backgroundColor: catAccent }}
+                              >
+                                <Shirt className="h-4 w-4" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-semibold text-peacock-900">
+                                  {item.name}
+                                </p>
+                                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                                  <span className="rounded-full bg-white px-2.5 py-0.5 font-medium text-slate-600 ring-1 ring-ivory-300">
+                                    {getCategoryLabel(item.category)}
+                                  </span>
+                                  <span className="rounded-full bg-white px-2.5 py-0.5 font-medium text-peacock-900 ring-1 ring-ivory-300">
+                                    Size: {getSizeLabel(item.size)}
+                                  </span>
+                                  {item.is_packed && (
+                                    <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                                      <Check className="h-2.5 w-2.5" />
+                                      Packed
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                            <span className="shrink-0 rounded-xl bg-peacock-900 px-3 py-1.5 font-mono-num text-xs font-bold text-marigold-300">
+                              × {item.quantity}
+                            </span>
+                          </div>
+                        );
+                      })}
                   </div>
-                  <span className="shrink-0 rounded-xl bg-peacock-900 px-3 py-1.5 font-mono-num text-xs font-bold text-marigold-300">
-                    × {item.quantity}
-                  </span>
-                </div>
-              );
-            })}
+                )}
+              </>
+            ) : (
+              (data.items ?? []).map((item, idx) => {
+                const catAccent =
+                  COSTUME_CATEGORIES.find((c) => c.value === item.category)
+                    ?.accent ?? "#114B5F";
+                return (
+                  <div
+                    key={`${item.name}-${idx}`}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-ivory-200 bg-ivory-50/70 px-4 py-3.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-ivory-50 shadow-xs"
+                        style={{ backgroundColor: catAccent }}
+                      >
+                        <Shirt className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-peacock-900">
+                          {item.name}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span className="rounded-full bg-white px-2.5 py-0.5 font-medium text-slate-600 ring-1 ring-ivory-300">
+                            {getCategoryLabel(item.category)}
+                          </span>
+                          <span className="rounded-full bg-white px-2.5 py-0.5 font-medium text-peacock-900 ring-1 ring-ivory-300">
+                            Size: {getSizeLabel(item.size)}
+                          </span>
+                          {item.is_packed && (
+                            <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                              <Check className="h-2.5 w-2.5" />
+                              Packed
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded-xl bg-peacock-900 px-3 py-1.5 font-mono-num text-xs font-bold text-marigold-300">
+                      × {item.quantity}
+                    </span>
+                  </div>
+                );
+              })
+            )}
           </div>
         </motion.section>
 

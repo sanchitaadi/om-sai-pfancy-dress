@@ -5,28 +5,35 @@ import {
   CalendarRange,
   Edit3,
   ExternalLink,
+  Layers,
   Plus,
   Search,
   SlidersHorizontal,
   Sparkles,
+  Tag,
   Upload,
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   COSTUME_CATEGORIES,
-  COSTUME_SIZES,
   addDaysISO,
   formatINR,
   getCategoryLabel,
   getSizeLabel,
   todayISO,
 } from "@/lib/constants";
+import {
+  QUICK_SIZE_SUGGESTIONS,
+  SIZE_CATEGORIES,
+  autoCategorizeSize,
+  getSizeCategoryMeta,
+} from "@/lib/sizing";
 import type {
   CostumeCategory,
-  CostumeSize,
   CostumeWithAvailability,
+  SizeCategory,
   StockMovementType,
 } from "@/lib/types";
 
@@ -42,13 +49,16 @@ const EMPTY_FORM = {
   name: "",
   sku: "",
   category: "mythological" as CostumeCategory,
-  size: "kids_5_7" as CostumeSize,
+  size_label: "26 (5–7 yrs)",
+  size_category: "kids_junior" as SizeCategory,
+  size_category_manual: false,
   description: "",
   photo_url: "",
   photo_path: "",
   total_quantity: 5,
   low_stock_threshold: 2,
   rent_amount: 350,
+  purchase_amount: 1400,
   deposit_amount: 500,
   is_featured: false,
 };
@@ -69,8 +79,19 @@ export function StockCatalogClient({
   // Filters
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
-  const [sizeFilter, setSizeFilter] = useState<string>("all");
+  const [sizeCategoryFilter, setSizeCategoryFilter] = useState<string>("all");
+  const [groupBySize, setGroupBySize] = useState<boolean>(false);
   const [lowStockOnly, setLowStockOnly] = useState(initialLowStockOnly);
+
+  // Merge catalog's custom sizes with default quick suggestions
+  const sizeSuggestions = useMemo(() => {
+    const set = new Set<string>(QUICK_SIZE_SUGGESTIONS);
+    for (const c of costumes) {
+      const lbl = getSizeLabel(c.size, c.size_label);
+      if (lbl) set.add(lbl);
+    }
+    return Array.from(set);
+  }, [costumes]);
 
   // Add / Edit Modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -120,18 +141,23 @@ export function StockCatalogClient({
   }
 
   function openEditModal(c: CostumeWithAvailability) {
+    const label = getSizeLabel(c.size, c.size_label);
+    const cat = c.size_category ?? autoCategorizeSize(label);
     setForm({
       id: c.id,
       name: c.name,
       sku: c.sku,
       category: c.category,
-      size: c.size,
+      size_label: label,
+      size_category: cat,
+      size_category_manual: false,
       description: c.description || "",
       photo_url: c.photo_url || "",
       photo_path: c.photo_path || "",
       total_quantity: c.total_quantity,
       low_stock_threshold: c.low_stock_threshold,
       rent_amount: c.rent_amount,
+      purchase_amount: Number(c.purchase_amount ?? 0),
       deposit_amount: c.deposit_amount,
       is_featured: c.is_featured,
     });
@@ -177,17 +203,29 @@ export function StockCatalogClient({
     setSaving(true);
     setFormError(null);
     try {
+      const cleanSizeLabel = form.size_label.trim();
+      if (!cleanSizeLabel) {
+        setFormError("Please enter a size (e.g. 24, 5–7 yrs, M, Free Size).");
+        setSaving(false);
+        return;
+      }
+      const resolvedSizeCategory = form.size_category_manual
+        ? form.size_category
+        : autoCategorizeSize(cleanSizeLabel);
+
       const payload = {
         name: form.name,
         sku: form.sku || undefined,
         category: form.category,
-        size: form.size,
+        size_label: cleanSizeLabel,
+        size_category: resolvedSizeCategory,
         description: form.description || null,
         photo_url: form.photo_url || null,
         photo_path: form.photo_path || null,
         total_quantity: Number(form.total_quantity),
         low_stock_threshold: Number(form.low_stock_threshold),
         rent_amount: Number(form.rent_amount),
+        purchase_amount: Number(form.purchase_amount) || 0,
         deposit_amount: Number(form.deposit_amount),
         is_featured: form.is_featured,
       };
@@ -246,16 +284,35 @@ export function StockCatalogClient({
   }
 
   const filtered = costumes.filter((c) => {
+    const sizeLabel = getSizeLabel(c.size, c.size_label);
+    const sizeCat = c.size_category ?? autoCategorizeSize(sizeLabel);
     if (categoryFilter !== "all" && c.category !== categoryFilter) return false;
-    if (sizeFilter !== "all" && c.size !== sizeFilter) return false;
+    if (sizeCategoryFilter !== "all" && sizeCat !== sizeCategoryFilter)
+      return false;
     if (lowStockOnly && !c.is_low_stock) return false;
     if (search.trim()) {
       const q = search.trim().toLowerCase();
-      const hay = `${c.name} ${c.sku} ${c.description || ""} ${getCategoryLabel(c.category)}`.toLowerCase();
+      const hay =
+        `${c.name} ${c.sku} ${sizeLabel} ${getSizeCategoryMeta(sizeCat).label} ${c.description || ""} ${getCategoryLabel(c.category)}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
+
+  const groupedBySize = useMemo(() => {
+    const map = new Map<SizeCategory, CostumeWithAvailability[]>();
+    for (const cat of SIZE_CATEGORIES) map.set(cat.value, []);
+    for (const c of filtered) {
+      const cat = (c.size_category ??
+        autoCategorizeSize(getSizeLabel(c.size, c.size_label))) as SizeCategory;
+      const bucket = map.get(cat) ?? map.get("custom")!;
+      bucket.push(c);
+    }
+    return SIZE_CATEGORIES.map((meta) => ({
+      meta,
+      items: map.get(meta.value) ?? [],
+    })).filter((g) => g.items.length > 0);
+  }, [filtered]);
 
   const lowStockCount = costumes.filter((c) => c.is_low_stock).length;
   const totals = costumes.reduce(
@@ -423,55 +480,110 @@ export function StockCatalogClient({
       )}
 
       {/* Search & Filter Controls */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12">
-        <div className="relative lg:col-span-5">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by costume name, SKU, or accessory..."
-            className="w-full rounded-xl border border-ivory-300 bg-white py-2.5 pl-10 pr-3.5 text-sm outline-none focus:border-peacock-700"
-          />
+      <div className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12">
+          <div className="relative lg:col-span-4">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search costume, SKU, or any size (e.g. 24, M)..."
+              className="w-full rounded-xl border border-ivory-300 bg-white py-2.5 pl-10 pr-3.5 text-sm outline-none focus:border-peacock-700"
+            />
+          </div>
+
+          <select
+            aria-label="Filter by category"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="rounded-xl border border-ivory-300 bg-white px-3.5 py-2.5 text-sm text-peacock-900 lg:col-span-3"
+          >
+            <option value="all">All Themes</option>
+            {COSTUME_CATEGORIES.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by auto size category"
+            value={sizeCategoryFilter}
+            onChange={(e) => setSizeCategoryFilter(e.target.value)}
+            className="rounded-xl border border-ivory-300 bg-white px-3.5 py-2.5 text-sm text-peacock-900 lg:col-span-3"
+          >
+            <option value="all">All Size Categories</option>
+            {SIZE_CATEGORIES.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setGroupBySize((v) => !v)}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition lg:col-span-2 ${
+              groupBySize
+                ? "border-peacock-900 bg-peacock-900 text-ivory-50"
+                : "border-ivory-300 bg-white text-peacock-900 hover:bg-ivory-50"
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            {groupBySize ? "Grouped by Size" : "Group by Size"}
+          </button>
         </div>
 
-        <select
-          aria-label="Filter by category"
-          value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-          className="rounded-xl border border-ivory-300 bg-white px-3.5 py-2.5 text-sm text-peacock-900 lg:col-span-3"
-        >
-          <option value="all">All Categories</option>
-          {COSTUME_CATEGORIES.map((c) => (
-            <option key={c.value} value={c.value}>
-              {c.label}
-            </option>
-          ))}
-        </select>
-
-        <select
-          aria-label="Filter by size"
-          value={sizeFilter}
-          onChange={(e) => setSizeFilter(e.target.value)}
-          className="rounded-xl border border-ivory-300 bg-white px-3.5 py-2.5 text-sm text-peacock-900 lg:col-span-2"
-        >
-          <option value="all">All Sizes</option>
-          {COSTUME_SIZES.map((s) => (
-            <option key={s.value} value={s.value}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-
-        <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-ivory-300 bg-white px-3 py-2.5 text-xs font-semibold text-peacock-900 lg:col-span-2">
-          <input
-            type="checkbox"
-            checked={lowStockOnly}
-            onChange={(e) => setLowStockOnly(e.target.checked)}
-            className="h-4 w-4 accent-peacock-900"
-          />
-          Low Stock Only
-        </label>
+        {/* Auto Size Category Quick Pills */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSizeCategoryFilter("all")}
+            className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+              sizeCategoryFilter === "all"
+                ? "bg-peacock-900 text-ivory-50"
+                : "border border-ivory-300 bg-white text-slate-600 hover:bg-ivory-50"
+            }`}
+          >
+            All Sizes ({costumes.length})
+          </button>
+          {SIZE_CATEGORIES.map((cat) => {
+            const count = costumes.filter(
+              (c) =>
+                (c.size_category ??
+                  autoCategorizeSize(getSizeLabel(c.size, c.size_label))) ===
+                cat.value
+            ).length;
+            if (count === 0) return null;
+            const active = sizeCategoryFilter === cat.value;
+            return (
+              <button
+                key={cat.value}
+                type="button"
+                onClick={() =>
+                  setSizeCategoryFilter(active ? "all" : cat.value)
+                }
+                className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition ${
+                  active
+                    ? "border-peacock-900 bg-peacock-900 text-marigold-300"
+                    : `${cat.badgeClass} hover:opacity-85`
+                }`}
+              >
+                {cat.shortLabel} ({count})
+              </button>
+            );
+          })}
+          <label className="ml-auto flex cursor-pointer items-center gap-1.5 rounded-full border border-ivory-300 bg-white px-3 py-1 text-[11px] font-semibold text-peacock-900">
+            <input
+              type="checkbox"
+              checked={lowStockOnly}
+              onChange={(e) => setLowStockOnly(e.target.checked)}
+              className="h-3.5 w-3.5 accent-peacock-900"
+            />
+            Low Stock Only
+          </label>
+        </div>
       </div>
 
       {/* Costume Cards Grid */}
@@ -493,128 +605,294 @@ export function StockCatalogClient({
             Try clearing filters or add a new costume to the wardrobe.
           </p>
         </div>
+      ) : groupBySize ? (
+        <div className="space-y-6">
+          {groupedBySize.map(({ meta, items }) => (
+            <section key={meta.value} className="space-y-3">
+              <div className="flex items-center justify-between border-b border-ivory-300 pb-2">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${meta.badgeClass}`}
+                  >
+                    {meta.label}
+                  </span>
+                  <span className="text-xs text-slate-500">
+                    {items.length} costume SKU(s) · {meta.hint}
+                  </span>
+                </div>
+              </div>
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {items.map((c) => {
+                  const sizeLabel = getSizeLabel(c.size, c.size_label);
+                  const sizeCatMeta = getSizeCategoryMeta(
+                    c.size_category ?? autoCategorizeSize(sizeLabel)
+                  );
+                  return (
+                    <article
+                      key={c.id}
+                      className="flex flex-col overflow-hidden rounded-2xl border border-ivory-300 bg-white shadow-2xs transition hover:border-peacock-700/40"
+                    >
+                      <div className="flex gap-4 p-4">
+                        <div className="relative h-28 w-24 shrink-0 overflow-hidden rounded-xl border border-ivory-200 bg-peacock-900">
+                          {c.photo_url ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={c.photo_url}
+                              alt={c.name}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-marigold-400">
+                              <Sparkles className="h-6 w-6" />
+                            </div>
+                          )}
+                          {c.is_low_stock && (
+                            <span className="absolute left-1 top-1 rounded-md bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-peacock-950">
+                              {c.available_quantity === 0 ? "OUT" : "LOW"}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <Link
+                            href={`/admin/stock/${c.id}`}
+                            className="font-display text-base font-semibold leading-snug text-peacock-900 hover:text-peacock-700"
+                          >
+                            {c.name}
+                          </Link>
+                          <p className="mt-0.5 font-mono-num text-[11px] text-slate-400">
+                            {c.sku}
+                          </p>
+                          <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+                            <span className="rounded-full bg-peacock-100 px-2 py-0.5 font-medium text-peacock-900">
+                              {getCategoryLabel(c.category)}
+                            </span>
+                            <span className="rounded-full bg-ivory-200 px-2 py-0.5 font-semibold text-peacock-900">
+                              Size: {sizeLabel}
+                            </span>
+                            <span
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${sizeCatMeta.badgeClass}`}
+                            >
+                              {sizeCatMeta.shortLabel}
+                            </span>
+                          </div>
+                          <div className="mt-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 font-mono-num text-xs">
+                            <span className="font-bold text-peacock-900">
+                              Rent {formatINR(c.rent_amount)}
+                            </span>
+                            <span className="font-semibold text-rani-700">
+                              Buy {formatINR(c.purchase_amount ?? 0)}
+                            </span>
+                            <span className="text-slate-500">
+                              Dep {formatINR(c.deposit_amount)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-6 border-t border-ivory-200 bg-ivory-50/70 text-center text-[10px]">
+                        {[
+                          { k: "Avail", v: c.available_quantity, cls: c.available_quantity === 0 ? "text-rose-700 font-bold" : "text-emerald-700 font-bold" },
+                          { k: "Resv", v: c.reserved_quantity, cls: "text-amber-700 font-semibold" },
+                          { k: "Rent", v: c.rented_quantity, cls: "text-teal-800 font-semibold" },
+                          { k: "Clean", v: c.active_cleaning_quantity, cls: "text-indigo-700 font-semibold" },
+                          { k: "Dmg", v: c.damaged_quantity, cls: "text-rose-700 font-semibold" },
+                          { k: "Lost", v: c.lost_quantity, cls: "text-slate-600 font-semibold" },
+                        ].map((cell) => (
+                          <div
+                            key={cell.k}
+                            className="border-r border-ivory-200 py-2 last:border-r-0"
+                          >
+                            <p className="text-slate-400">{cell.k}</p>
+                            <p className={`mt-0.5 font-mono-num text-xs ${cell.cls}`}>
+                              {cell.v}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="mt-auto flex items-center justify-between border-t border-ivory-200 px-4 py-2.5 text-xs">
+                        <span className="text-slate-500">
+                          Total:{" "}
+                          <strong className="font-mono-num text-peacock-900">
+                            {c.total_quantity}
+                          </strong>
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAdjustTarget(c);
+                              setAdjustType("restock");
+                              setAdjustQty(1);
+                              setAdjustNote("");
+                              setAdjustError(null);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-ivory-300 px-2.5 py-1 font-medium text-peacock-900 hover:bg-ivory-100"
+                          >
+                            <SlidersHorizontal className="h-3 w-3" />
+                            Adjust
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(c)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-ivory-300 px-2.5 py-1 font-medium text-peacock-900 hover:bg-ivory-100"
+                          >
+                            <Edit3 className="h-3 w-3" />
+                            Edit
+                          </button>
+                          <Link
+                            href={`/admin/stock/${c.id}`}
+                            className="inline-flex items-center gap-1 rounded-lg bg-peacock-900 px-2.5 py-1 font-medium text-ivory-50 hover:bg-peacock-800"
+                          >
+                            Details
+                            <ExternalLink className="h-3 w-3" />
+                          </Link>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filtered.map((c) => (
-            <article
-              key={c.id}
-              className="flex flex-col overflow-hidden rounded-2xl border border-ivory-300 bg-white shadow-2xs transition hover:border-peacock-700/40"
-            >
-              <div className="flex gap-4 p-4">
-                <div className="relative h-28 w-24 shrink-0 overflow-hidden rounded-xl border border-ivory-200 bg-peacock-900">
-                  {c.photo_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={c.photo_url}
-                      alt={c.name}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center text-marigold-400">
-                      <Sparkles className="h-6 w-6" />
+          {filtered.map((c) => {
+            const sizeLabel = getSizeLabel(c.size, c.size_label);
+            const sizeCatMeta = getSizeCategoryMeta(
+              c.size_category ?? autoCategorizeSize(sizeLabel)
+            );
+            return (
+              <article
+                key={c.id}
+                className="flex flex-col overflow-hidden rounded-2xl border border-ivory-300 bg-white shadow-2xs transition hover:border-peacock-700/40"
+              >
+                <div className="flex gap-4 p-4">
+                  <div className="relative h-28 w-24 shrink-0 overflow-hidden rounded-xl border border-ivory-200 bg-peacock-900">
+                    {c.photo_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={c.photo_url}
+                        alt={c.name}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-marigold-400">
+                        <Sparkles className="h-6 w-6" />
+                      </div>
+                    )}
+                    {c.is_low_stock && (
+                      <span className="absolute left-1 top-1 rounded-md bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-peacock-950">
+                        {c.available_quantity === 0 ? "OUT" : "LOW"}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <Link
+                        href={`/admin/stock/${c.id}`}
+                        className="font-display text-base font-semibold leading-snug text-peacock-900 hover:text-peacock-700"
+                      >
+                        {c.name}
+                      </Link>
                     </div>
-                  )}
-                  {c.is_low_stock && (
-                    <span className="absolute left-1 top-1 rounded-md bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-peacock-950">
-                      {c.available_quantity === 0 ? "OUT" : "LOW"}
-                    </span>
-                  )}
+                    <p className="mt-0.5 font-mono-num text-[11px] text-slate-400">
+                      {c.sku}
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+                      <span className="rounded-full bg-peacock-100 px-2 py-0.5 font-medium text-peacock-900">
+                        {getCategoryLabel(c.category)}
+                      </span>
+                      <span className="rounded-full bg-ivory-200 px-2 py-0.5 font-semibold text-peacock-900">
+                        Size: {sizeLabel}
+                      </span>
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${sizeCatMeta.badgeClass}`}
+                      >
+                        {sizeCatMeta.shortLabel}
+                      </span>
+                    </div>
+                    <div className="mt-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 font-mono-num text-xs">
+                      <span className="font-bold text-peacock-900">
+                        Rent {formatINR(c.rent_amount)}
+                      </span>
+                      <span className="font-semibold text-rani-700">
+                        Buy {formatINR(c.purchase_amount ?? 0)}
+                      </span>
+                      <span className="text-slate-500">
+                        Dep {formatINR(c.deposit_amount)}
+                      </span>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-start justify-between gap-2">
+                {/* 6-Status Unit Breakdown */}
+                <div className="grid grid-cols-6 border-t border-ivory-200 bg-ivory-50/70 text-center text-[10px]">
+                  {[
+                    { k: "Avail", v: c.available_quantity, cls: c.available_quantity === 0 ? "text-rose-700 font-bold" : "text-emerald-700 font-bold" },
+                    { k: "Resv", v: c.reserved_quantity, cls: "text-amber-700 font-semibold" },
+                    { k: "Rent", v: c.rented_quantity, cls: "text-teal-800 font-semibold" },
+                    { k: "Clean", v: c.active_cleaning_quantity, cls: "text-indigo-700 font-semibold" },
+                    { k: "Dmg", v: c.damaged_quantity, cls: "text-rose-700 font-semibold" },
+                    { k: "Lost", v: c.lost_quantity, cls: "text-slate-600 font-semibold" },
+                  ].map((cell) => (
+                    <div
+                      key={cell.k}
+                      className="border-r border-ivory-200 py-2 last:border-r-0"
+                    >
+                      <p className="text-slate-400">{cell.k}</p>
+                      <p className={`mt-0.5 font-mono-num text-xs ${cell.cls}`}>
+                        {cell.v}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-auto flex items-center justify-between border-t border-ivory-200 px-4 py-2.5 text-xs">
+                  <span className="text-slate-500">
+                    Total:{" "}
+                    <strong className="font-mono-num text-peacock-900">
+                      {c.total_quantity}
+                    </strong>
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdjustTarget(c);
+                        setAdjustType("restock");
+                        setAdjustQty(1);
+                        setAdjustNote("");
+                        setAdjustError(null);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-ivory-300 px-2.5 py-1 font-medium text-peacock-900 hover:bg-ivory-100"
+                    >
+                      <SlidersHorizontal className="h-3 w-3" />
+                      Adjust
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(c)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-ivory-300 px-2.5 py-1 font-medium text-peacock-900 hover:bg-ivory-100"
+                    >
+                      <Edit3 className="h-3 w-3" />
+                      Edit
+                    </button>
                     <Link
                       href={`/admin/stock/${c.id}`}
-                      className="font-display text-base font-semibold leading-snug text-peacock-900 hover:text-peacock-700"
+                      className="inline-flex items-center gap-1 rounded-lg bg-peacock-900 px-2.5 py-1 font-medium text-ivory-50 hover:bg-peacock-800"
                     >
-                      {c.name}
+                      Details
+                      <ExternalLink className="h-3 w-3" />
                     </Link>
                   </div>
-                  <p className="mt-0.5 font-mono-num text-[11px] text-slate-400">
-                    {c.sku}
-                  </p>
-                  <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
-                    <span className="rounded-full bg-peacock-100 px-2 py-0.5 font-medium text-peacock-900">
-                      {getCategoryLabel(c.category)}
-                    </span>
-                    <span className="rounded-full bg-ivory-200 px-2 py-0.5 font-medium text-peacock-900">
-                      {getSizeLabel(c.size)}
-                    </span>
-                  </div>
-                  <div className="mt-2.5 flex items-baseline gap-3 font-mono-num text-xs">
-                    <span className="font-bold text-peacock-900">
-                      Rent {formatINR(c.rent_amount)}
-                    </span>
-                    <span className="text-slate-500">
-                      Dep {formatINR(c.deposit_amount)}
-                    </span>
-                  </div>
                 </div>
-              </div>
-
-              {/* 6-Status Unit Breakdown */}
-              <div className="grid grid-cols-6 border-t border-ivory-200 bg-ivory-50/70 text-center text-[10px]">
-                {[
-                  { k: "Avail", v: c.available_quantity, cls: c.available_quantity === 0 ? "text-rose-700 font-bold" : "text-emerald-700 font-bold" },
-                  { k: "Resv", v: c.reserved_quantity, cls: "text-amber-700 font-semibold" },
-                  { k: "Rent", v: c.rented_quantity, cls: "text-teal-800 font-semibold" },
-                  { k: "Clean", v: c.active_cleaning_quantity, cls: "text-indigo-700 font-semibold" },
-                  { k: "Dmg", v: c.damaged_quantity, cls: "text-rose-700 font-semibold" },
-                  { k: "Lost", v: c.lost_quantity, cls: "text-slate-600 font-semibold" },
-                ].map((cell) => (
-                  <div
-                    key={cell.k}
-                    className="border-r border-ivory-200 py-2 last:border-r-0"
-                  >
-                    <p className="text-slate-400">{cell.k}</p>
-                    <p className={`mt-0.5 font-mono-num text-xs ${cell.cls}`}>
-                      {cell.v}
-                    </p>
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-auto flex items-center justify-between border-t border-ivory-200 px-4 py-2.5 text-xs">
-                <span className="text-slate-500">
-                  Total:{" "}
-                  <strong className="font-mono-num text-peacock-900">
-                    {c.total_quantity}
-                  </strong>
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAdjustTarget(c);
-                      setAdjustType("restock");
-                      setAdjustQty(1);
-                      setAdjustNote("");
-                      setAdjustError(null);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-ivory-300 px-2.5 py-1 font-medium text-peacock-900 hover:bg-ivory-100"
-                  >
-                    <SlidersHorizontal className="h-3 w-3" />
-                    Adjust
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openEditModal(c)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-ivory-300 px-2.5 py-1 font-medium text-peacock-900 hover:bg-ivory-100"
-                  >
-                    <Edit3 className="h-3 w-3" />
-                    Edit
-                  </button>
-                  <Link
-                    href={`/admin/stock/${c.id}`}
-                    className="inline-flex items-center gap-1 rounded-lg bg-peacock-900 px-2.5 py-1 font-medium text-ivory-50 hover:bg-peacock-800"
-                  >
-                    Details
-                    <ExternalLink className="h-3 w-3" />
-                  </Link>
-                </div>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       )}
 
@@ -712,23 +990,98 @@ export function StockCatalogClient({
                   </select>
                 </div>
 
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-peacock-900">
-                    Size *
-                  </label>
-                  <select
-                    value={form.size}
-                    onChange={(e) =>
-                      setForm({ ...form, size: e.target.value as CostumeSize })
-                    }
-                    className="w-full rounded-xl border border-ivory-300 bg-ivory-50/70 px-3.5 py-2 text-sm"
-                  >
-                    {COSTUME_SIZES.map((s) => (
-                      <option key={s.value} value={s.value}>
-                        {s.label}
-                      </option>
-                    ))}
-                  </select>
+                <div className="sm:col-span-2 rounded-2xl border border-ivory-200 bg-ivory-50/70 p-3.5">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-peacock-900">
+                        Custom Size (Type any size — auto-categorized) *
+                      </label>
+                      <input
+                        required
+                        list="osfd-size-suggestions"
+                        value={form.size_label}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const detected = autoCategorizeSize(val);
+                          setForm({
+                            ...form,
+                            size_label: val,
+                            size_category: form.size_category_manual
+                              ? form.size_category
+                              : detected,
+                          });
+                        }}
+                        placeholder="e.g. 22, 26, 4–6 yrs, Class 3, M, XL, Free Size"
+                        className="w-full rounded-xl border border-ivory-300 bg-white px-3.5 py-2 text-sm outline-none focus:border-peacock-700"
+                      />
+                      <datalist id="osfd-size-suggestions">
+                        {sizeSuggestions.map((s) => (
+                          <option key={s} value={s} />
+                        ))}
+                      </datalist>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 flex items-center justify-between text-xs font-semibold text-peacock-900">
+                        <span>Auto Size Category</span>
+                        {!form.size_category_manual && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700">
+                            <Tag className="h-3 w-3" />
+                            Auto-detected
+                          </span>
+                        )}
+                      </label>
+                      <select
+                        value={
+                          form.size_category_manual
+                            ? form.size_category
+                            : autoCategorizeSize(form.size_label)
+                        }
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            size_category: e.target.value as SizeCategory,
+                            size_category_manual: true,
+                          })
+                        }
+                        className="w-full rounded-xl border border-ivory-300 bg-white px-3.5 py-2 text-sm"
+                      >
+                        {SIZE_CATEGORIES.map((s) => (
+                          <option key={s.value} value={s.value}>
+                            {s.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Quick-tap size chips */}
+                  <div className="mt-2.5 flex flex-wrap gap-1">
+                    {["20", "22", "24", "26", "28", "30", "32", "34", "36", "38", "S", "M", "L", "XL", "Free Size"].map(
+                      (chip) => (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() =>
+                            setForm({
+                              ...form,
+                              size_label: chip,
+                              size_category: autoCategorizeSize(chip),
+                              size_category_manual: false,
+                            })
+                          }
+                          className={`rounded-lg px-2 py-0.5 text-[11px] font-medium transition ${
+                            form.size_label.trim().toLowerCase() ===
+                            chip.toLowerCase()
+                              ? "bg-peacock-900 text-marigold-300"
+                              : "border border-ivory-300 bg-white text-slate-600 hover:bg-ivory-100"
+                          }`}
+                        >
+                          {chip}
+                        </button>
+                      )
+                    )}
+                  </div>
                 </div>
 
                 <div>
@@ -766,38 +1119,62 @@ export function StockCatalogClient({
                   />
                 </div>
 
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-peacock-900">
-                    Rent Amount (₹) *
-                  </label>
-                  <input
-                    required
-                    type="number"
-                    min={0}
-                    step="10"
-                    value={form.rent_amount}
-                    onChange={(e) =>
-                      setForm({ ...form, rent_amount: Number(e.target.value) })
-                    }
-                    className="w-full rounded-xl border border-ivory-300 bg-ivory-50/70 px-3.5 py-2 font-mono-num text-sm"
-                  />
-                </div>
+                <div className="sm:col-span-2 grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-peacock-900">
+                      Rental Rate (₹) *
+                    </label>
+                    <input
+                      required
+                      type="number"
+                      min={0}
+                      step="10"
+                      value={form.rent_amount}
+                      onChange={(e) =>
+                        setForm({ ...form, rent_amount: Number(e.target.value) })
+                      }
+                      className="w-full rounded-xl border border-ivory-300 bg-ivory-50/70 px-3.5 py-2 font-mono-num text-sm"
+                    />
+                  </div>
 
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-peacock-900">
-                    Security Deposit (₹) *
-                  </label>
-                  <input
-                    required
-                    type="number"
-                    min={0}
-                    step="50"
-                    value={form.deposit_amount}
-                    onChange={(e) =>
-                      setForm({ ...form, deposit_amount: Number(e.target.value) })
-                    }
-                    className="w-full rounded-xl border border-ivory-300 bg-ivory-50/70 px-3.5 py-2 font-mono-num text-sm"
-                  />
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-peacock-900">
+                      Purchasing Rate (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="50"
+                      value={form.purchase_amount}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          purchase_amount: Number(e.target.value),
+                        })
+                      }
+                      className="w-full rounded-xl border border-ivory-300 bg-ivory-50/70 px-3.5 py-2 font-mono-num text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-peacock-900">
+                      Individual Deposit (₹) *
+                    </label>
+                    <input
+                      required
+                      type="number"
+                      min={0}
+                      step="50"
+                      value={form.deposit_amount}
+                      onChange={(e) =>
+                        setForm({ ...form, deposit_amount: Number(e.target.value) })
+                      }
+                      className="w-full rounded-xl border border-ivory-300 bg-ivory-50/70 px-3.5 py-2 font-mono-num text-sm"
+                    />
+                    <p className="mt-0.5 text-[10px] text-slate-400">
+                      Schools have ₹0 deposit automatically.
+                    </p>
+                  </div>
                 </div>
 
                 {!form.id && (

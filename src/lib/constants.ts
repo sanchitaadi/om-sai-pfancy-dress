@@ -151,8 +151,12 @@ export function getCategoryLabel(category: CostumeCategory): string {
   return COSTUME_CATEGORIES.find((c) => c.value === category)?.label ?? category;
 }
 
-export function getSizeLabel(size: CostumeSize): string {
-  return COSTUME_SIZES.find((s) => s.value === size)?.label ?? size;
+export function getSizeLabel(
+  size: CostumeSize | string,
+  sizeLabel?: string | null
+): string {
+  if (sizeLabel && sizeLabel.trim()) return sizeLabel.trim();
+  return COSTUME_SIZES.find((s) => s.value === size)?.label ?? String(size);
 }
 
 export function formatINR(amount: number): string {
@@ -289,9 +293,9 @@ export function getNextAllowedStatuses(
   isOwner: boolean
 ): OrderStatus[] {
   const map: Record<OrderStatus, OrderStatus[]> = {
-    booked: ["packed", "cancelled"],
+    booked: ["packed", "delivered", "cancelled"],
     packed: ["delivered", "cancelled"],
-    delivered: ["returned"],
+    delivered: ["returned", "closed"],
     returned: ["cleaned"],
     cleaned: ["closed"],
     closed: [],
