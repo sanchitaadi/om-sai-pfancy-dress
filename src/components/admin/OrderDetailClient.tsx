@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   ORDER_STATUS_META,
@@ -64,6 +65,7 @@ export function OrderDetailClient({
   appBaseUrl,
   shopSettings,
 }: Props) {
+  const router = useRouter();
   const [order, setOrder] = useState<OrderDetail>(initialOrder);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -107,8 +109,21 @@ export function OrderDetailClient({
   const [itemBusyId, setItemBusyId] = useState<string | null>(null);
   const [groupBusyId, setGroupBusyId] = useState<string | null>(null);
 
+  // Inline editable School Delivery Charges
+  const [editingDelivery, setEditingDelivery] = useState(false);
+  const [deliveryDraft, setDeliveryDraft] = useState(
+    String(initialOrder.delivery_charge ?? 0)
+  );
+  const [savingDelivery, setSavingDelivery] = useState(false);
+
+  // Delete Order confirmation modal
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deletingOrder, setDeletingOrder] = useState(false);
+
   const isOwner = userRole === "owner";
   const isSchool = order.customer_type === "school";
+  const canDeleteOrder =
+    isOwner || ["booked", "cancelled"].includes(order.status);
   const canEditOrder = !["returned", "cleaned", "closed", "cancelled"].includes(
     order.status
   );
@@ -128,9 +143,11 @@ export function OrderDetailClient({
     totalLinesCount > 0
       ? Math.round((packedLinesCount / totalLinesCount) * 100)
       : 0;
+  const deliveryChargeValue = Number(order.delivery_charge ?? 0);
   const showDeposit = !isSchool || order.deposit_required > 0;
   const grandTotal =
     Number(order.total_rent) +
+    deliveryChargeValue +
     (showDeposit ? Number(order.deposit_required) : 0);
 
   const activeLink =
@@ -400,6 +417,63 @@ export function OrderDetailClient({
     }
   }
 
+  async function handleSaveDeliveryCharge(e: React.FormEvent) {
+    e.preventDefault();
+    const amount = Math.max(0, Number(deliveryDraft) || 0);
+    setSavingDelivery(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/orders/${order.id}/delivery-charge`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ delivery_charge: amount }),
+      });
+      const data = (await res.json()) as { order?: OrderDetail; error?: string };
+      if (!res.ok || !data.order) {
+        setFeedback({
+          type: "err",
+          text: data.error || "Could not update delivery charge.",
+        });
+      } else {
+        setOrder(data.order);
+        setDeliveryDraft(String(data.order.delivery_charge ?? 0));
+        setEditingDelivery(false);
+        setFeedback({
+          type: "ok",
+          text: `Delivery charge updated to ${formatINR(amount)}.`,
+        });
+      }
+    } finally {
+      setSavingDelivery(false);
+    }
+  }
+
+  async function handleDeleteOrder() {
+    setDeletingOrder(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/orders/${order.id}`, {
+        method: "DELETE",
+      });
+      const data = (await res.json()) as { deleted?: boolean; error?: string };
+      if (!res.ok) {
+        setDeleteModalOpen(false);
+        setFeedback({
+          type: "err",
+          text: data.error || "Could not delete order.",
+        });
+        setDeletingOrder(false);
+        return;
+      }
+      router.push("/admin/orders");
+      router.refresh();
+    } catch {
+      setDeleteModalOpen(false);
+      setFeedback({ type: "err", text: "Network error deleting order." });
+      setDeletingOrder(false);
+    }
+  }
+
   function renderCostumeRow(item: OrderItem) {
     const isItemBusy = itemBusyId === item.id;
     const itemMeta = ORDER_STATUS_META[item.item_status ?? order.status];
@@ -536,6 +610,16 @@ export function OrderDetailClient({
             <Printer className="h-4 w-4 text-peacock-700" />
             Printable Invoice
           </Link>
+          {canDeleteOrder && (
+            <button
+              type="button"
+              onClick={() => setDeleteModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete Order
+            </button>
+          )}
         </div>
       </div>
 
@@ -1188,6 +1272,67 @@ export function OrderDetailClient({
                   {formatINR(order.total_rent)}
                 </dd>
               </div>
+              {(isSchool || deliveryChargeValue > 0) && (
+                <div className="rounded-xl border border-ivory-200 bg-ivory-50/80 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="font-medium text-peacock-900">
+                      Delivery Charges {isSchool ? "(School)" : ""}
+                    </dt>
+                    {!editingDelivery ? (
+                      <div className="flex items-center gap-2">
+                        <dd className="font-mono-num font-semibold text-peacock-900">
+                          {formatINR(deliveryChargeValue)}
+                        </dd>
+                        {order.status !== "closed" &&
+                          order.status !== "cancelled" && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeliveryDraft(String(deliveryChargeValue));
+                                setEditingDelivery(true);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-ivory-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-peacock-800 hover:bg-ivory-100"
+                            >
+                              <Edit3 className="h-3 w-3" />
+                              Edit
+                            </button>
+                          )}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {editingDelivery && (
+                    <form
+                      onSubmit={handleSaveDeliveryCharge}
+                      className="mt-2 flex items-center gap-2"
+                    >
+                      <input
+                        type="number"
+                        min={0}
+                        step="10"
+                        value={deliveryDraft}
+                        onChange={(e) => setDeliveryDraft(e.target.value)}
+                        aria-label="Delivery Charges in rupees"
+                        className="w-28 rounded-lg border border-ivory-300 bg-white px-2.5 py-1 font-mono-num text-xs font-semibold text-peacock-900"
+                      />
+                      <button
+                        type="submit"
+                        disabled={savingDelivery}
+                        className="rounded-lg bg-peacock-900 px-3 py-1 text-[11px] font-semibold text-ivory-50 hover:bg-peacock-800 disabled:opacity-60"
+                      >
+                        {savingDelivery ? "Saving..." : "Save"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingDelivery(false)}
+                        className="rounded-lg border border-ivory-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600"
+                      >
+                        Cancel
+                      </button>
+                    </form>
+                  )}
+                </div>
+              )}
               {showDeposit ? (
                 <div className="flex justify-between">
                   <dt className="text-slate-500">Security Deposit</dt>
@@ -1579,6 +1724,65 @@ export function OrderDetailClient({
                   {busy ? "Processing..." : "Confirm Return Check-In"}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Delete Order Confirmation Modal */}
+      {deleteModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-peacock-950/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl border border-rose-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-100 text-rose-700">
+                  <Trash2 className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-rose-700">
+                    Permanent Action
+                  </p>
+                  <h3 className="font-display text-lg font-semibold text-peacock-900">
+                    Delete Order {order.order_number}?
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-ivory-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="mt-3 text-xs leading-relaxed text-slate-600">
+              This will permanently remove order{" "}
+              <strong className="font-mono-num text-peacock-900">
+                {order.order_number}
+              </strong>{" "}
+              ({order.organization_name || order.customer_name}), immediately
+              release its reserved costume stock, and invalidate its public
+              tracking link.
+            </p>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deletingOrder}
+                onClick={() => setDeleteModalOpen(false)}
+                className="rounded-xl border border-ivory-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-ivory-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingOrder}
+                onClick={handleDeleteOrder}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {deletingOrder ? "Deleting..." : "Confirm Delete"}
+              </button>
             </div>
           </div>
         </div>

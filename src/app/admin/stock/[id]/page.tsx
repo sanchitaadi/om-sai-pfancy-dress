@@ -1,6 +1,7 @@
 import { ArrowLeft, Calendar, History } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { DeleteCostumeButton } from "@/components/admin/DeleteCostumeButton";
 import { requireAuth } from "@/lib/auth";
 import {
   ORDER_STATUS_META,
@@ -29,13 +30,20 @@ export default async function CostumeDetailPage({
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <Link
-        href="/admin/stock"
-        className="inline-flex items-center gap-1.5 text-xs font-semibold text-peacock-700 hover:underline"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        Back to Costume Stock
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link
+          href="/admin/stock"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-peacock-700 hover:underline"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Back to Costume Stock
+        </Link>
+        <DeleteCostumeButton
+          costumeId={costume.id}
+          costumeName={costume.name}
+          costumeSku={costume.sku}
+        />
+      </div>
 
       <div className="flex flex-col gap-6 rounded-3xl border border-ivory-300 bg-white p-6 sm:flex-row">
         <div className="h-44 w-36 shrink-0 overflow-hidden rounded-2xl border border-ivory-200 bg-peacock-900">

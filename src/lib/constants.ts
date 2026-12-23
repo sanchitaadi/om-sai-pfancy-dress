@@ -229,6 +229,7 @@ export function computeOrderFinancials(
     Order,
     | "status"
     | "total_rent"
+    | "delivery_charge"
     | "deposit_required"
     | "advance_paid"
     | "deposit_paid"
@@ -239,6 +240,7 @@ export function computeOrderFinancials(
   >
 ): OrderFinancials {
   const round2 = (n: number) => Math.round(n * 100) / 100;
+  const deliveryCharge = Number(order.delivery_charge || 0);
   const totalCollected = round2(
     (order.advance_paid || 0) +
       (order.deposit_paid || 0) +
@@ -259,7 +261,9 @@ export function computeOrderFinancials(
     order.status === "packed" ||
     order.status === "delivered"
   ) {
-    const charges = round2((order.total_rent || 0) + (order.deposit_required || 0));
+    const charges = round2(
+      (order.total_rent || 0) + deliveryCharge + (order.deposit_required || 0)
+    );
     return {
       total_collected: totalCollected,
       net_charges: charges,
@@ -269,7 +273,10 @@ export function computeOrderFinancials(
   }
 
   const netCharges = round2(
-    (order.total_rent || 0) + (order.late_fee || 0) + (order.damage_charge || 0)
+    (order.total_rent || 0) +
+      deliveryCharge +
+      (order.late_fee || 0) +
+      (order.damage_charge || 0)
   );
   const net = round2(totalCollected - netCharges);
   if (net >= 0) {

@@ -6,7 +6,9 @@ import {
   Eye,
   Plus,
   Search,
+  Trash2,
   User,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -17,7 +19,7 @@ import {
   formatINR,
   isOrderOverdue,
 } from "@/lib/constants";
-import type { OrderListItem } from "@/lib/types";
+import type { AppRole, OrderListItem } from "@/lib/types";
 
 const STATUS_TABS = [
   { id: "all", label: "All Orders" },
@@ -35,17 +37,48 @@ const STATUS_TABS = [
 export function OrdersListClient({
   initialOrders,
   initialFilter = "all",
+  userRole = "staff",
 }: {
   initialOrders: OrderListItem[];
   initialFilter?: string;
+  userRole?: AppRole;
 }) {
+  const [orders, setOrders] = useState<OrderListItem[]>(initialOrders);
   const [filter, setFilter] = useState(initialFilter);
   const [customerType, setCustomerType] = useState<"all" | "school" | "individual">(
     "all"
   );
   const [search, setSearch] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<OrderListItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const filtered = initialOrders.filter((o) => {
+  const isOwner = userRole === "owner";
+
+  async function confirmDeleteOrder() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const res = await fetch(`/api/admin/orders/${deleteTarget.id}`, {
+        method: "DELETE",
+      });
+      const data = (await res.json()) as { deleted?: boolean; error?: string };
+      if (!res.ok) {
+        setDeleteError(data.error || "Could not delete order.");
+        setDeleting(false);
+        return;
+      }
+      setOrders((prev) => prev.filter((o) => o.id !== deleteTarget.id));
+      setDeleteTarget(null);
+    } catch {
+      setDeleteError("Network error while deleting order.");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  const filtered = orders.filter((o) => {
     if (filter === "active" && ["closed", "cancelled"].includes(o.status)) {
       return false;
     }
@@ -71,7 +104,7 @@ export function OrdersListClient({
     return true;
   });
 
-  const overdueCount = initialOrders.filter((o) => isOrderOverdue(o)).length;
+  const overdueCount = orders.filter((o) => isOrderOverdue(o)).length;
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
@@ -81,7 +114,7 @@ export function OrdersListClient({
             Rental Desk
           </p>
           <h2 className="font-display text-2xl font-semibold text-peacock-900 sm:text-3xl">
-            Rental Orders ({initialOrders.length})
+            Rental Orders ({orders.length})
           </h2>
         </div>
 
@@ -166,7 +199,7 @@ export function OrdersListClient({
                   <th className="px-4 py-3">Items</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Settlement</th>
-                  <th className="px-4 py-3">Tracking</th>
+                  <th className="px-4 py-3">Tracking & Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-ivory-200">
@@ -257,22 +290,105 @@ export function OrdersListClient({
                         )}
                       </td>
                       <td className="px-4 py-3.5 text-xs">
-                        <Link
-                          href={`/admin/orders/${o.id}`}
-                          className="inline-flex items-center gap-1 rounded-lg border border-ivory-300 px-2.5 py-1 font-medium text-peacock-900 hover:bg-ivory-100"
-                        >
-                          <Eye className="h-3.5 w-3.5 text-peacock-700" />
-                          <span className="font-mono-num">
-                            {o.tracking_total_views}
-                          </span>
-                          <span className="text-slate-400">views</span>
-                        </Link>
+                        <div className="flex items-center gap-1.5">
+                          <Link
+                            href={`/admin/orders/${o.id}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-ivory-300 px-2.5 py-1 font-medium text-peacock-900 hover:bg-ivory-100"
+                          >
+                            <Eye className="h-3.5 w-3.5 text-peacock-700" />
+                            <span className="font-mono-num">
+                              {o.tracking_total_views}
+                            </span>
+                            <span className="text-slate-400">views</span>
+                          </Link>
+                          {(isOwner ||
+                            ["booked", "cancelled"].includes(o.status)) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeleteError(null);
+                                setDeleteTarget(o);
+                              }}
+                              title={`Delete order ${o.order_number}`}
+                              aria-label={`Delete order ${o.order_number}`}
+                              className="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 transition hover:bg-rose-100"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Order Confirmation Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-peacock-950/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl border border-rose-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-rose-100 text-rose-700">
+                  <Trash2 className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-rose-700">
+                    Delete Order
+                  </p>
+                  <h3 className="font-display text-lg font-semibold text-peacock-900">
+                    {deleteTarget.order_number}
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-ivory-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {deleteError && (
+              <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                {deleteError}
+              </div>
+            )}
+
+            <p className="mt-3 text-xs leading-relaxed text-slate-600">
+              Permanently delete order{" "}
+              <strong className="font-mono-num text-peacock-900">
+                {deleteTarget.order_number}
+              </strong>{" "}
+              ({deleteTarget.organization_name || deleteTarget.customer_name})?
+              This releases its booked costume stock and invalidates its public
+              tracking link.
+            </p>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-xl border border-ivory-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-ivory-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={confirmDeleteOrder}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {deleting ? "Deleting..." : "Confirm Delete"}
+              </button>
+            </div>
           </div>
         </div>
       )}

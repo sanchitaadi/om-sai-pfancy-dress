@@ -387,6 +387,38 @@ export const repo = {
     return localDb.adjustCostumeStock(input);
   },
 
+  async deleteCostume(
+    id: string,
+    isOwner: boolean
+  ): Promise<{ mode: "deleted" | "archived" }> {
+    if (isSupabaseConfigured()) {
+      const supabase = await createSupabaseServerClient();
+      const { count } = await supabase!
+        .from("order_items")
+        .select("id", { count: "exact", head: true })
+        .eq("costume_id", id);
+
+      // If Owner and costume has never been used in any order, hard-delete cleanly
+      if (isOwner && (count ?? 0) === 0) {
+        const { error } = await supabase!
+          .from("costumes")
+          .delete()
+          .eq("id", id);
+        if (!error) return { mode: "deleted" };
+      }
+
+      // Otherwise archive (soft-delete) so historical invoices stay intact
+      const { error: archErr } = await supabase!
+        .from("costumes")
+        .update({ is_active: false, is_featured: false })
+        .eq("id", id);
+      if (archErr) throw new Error(archErr.message);
+      return { mode: "archived" };
+    }
+
+    return localDb.deleteCostume(id);
+  },
+
   // ---------------- ORDERS ----------------
   async listOrders(): Promise<OrderListItem[]> {
     if (isSupabaseConfigured()) {
@@ -517,6 +549,7 @@ export const repo = {
     fulfillment_method: FulfillmentMethod;
     initial_status?: "booked" | "delivered";
     discount_amount?: number;
+    delivery_charge?: number;
     deposit_override?: number | null;
     advance_paid?: number;
     deposit_paid?: number;
@@ -566,12 +599,21 @@ export const repo = {
               : null,
       });
       if (error) throw new Error(error.message);
-      return data as {
+      const created = data as {
         order_id: string;
         order_number: string;
         tracking_token: string;
         status?: OrderStatus;
       };
+      const deliveryCharge = Math.max(0, Number(input.delivery_charge ?? 0));
+      if (deliveryCharge > 0 && created?.order_id) {
+        const { error: dcErr } = await supabase!
+          .from("orders")
+          .update({ delivery_charge: deliveryCharge, updated_by: input.user_id })
+          .eq("id", created.order_id);
+        if (dcErr) throw new Error(dcErr.message);
+      }
+      return created;
     }
 
     return localDb.createOrderAtomic(input);
@@ -591,6 +633,7 @@ export const repo = {
     return_date: string;
     fulfillment_method: FulfillmentMethod;
     discount_amount?: number;
+    delivery_charge?: number;
     deposit_override?: number | null;
     groups?: Array<{
       id?: string | null;
@@ -652,12 +695,69 @@ export const repo = {
           .in("id", res.removed_group_ids);
       }
 
+      if (input.delivery_charge !== undefined) {
+        const deliveryCharge = Math.max(0, Number(input.delivery_charge) || 0);
+        const { error: dcErr } = await supabase!
+          .from("orders")
+          .update({ delivery_charge: deliveryCharge, updated_by: input.user_id })
+          .eq("id", input.order_id);
+        if (dcErr) throw new Error(dcErr.message);
+      }
+
       const detail = await this.getOrderDetail(input.order_id);
       if (!detail) throw new Error("Order not found after update.");
       return detail;
     }
 
     return localDb.updateOrderAtomic(input);
+  },
+
+  async updateOrderDeliveryCharge(
+    orderId: string,
+    deliveryCharge: number,
+    userId: string
+  ): Promise<OrderDetail> {
+    const clean = Math.max(0, Number(deliveryCharge) || 0);
+    if (isSupabaseConfigured()) {
+      const supabase = await createSupabaseServerClient();
+      const { error } = await supabase!
+        .from("orders")
+        .update({ delivery_charge: clean, updated_by: userId })
+        .eq("id", orderId);
+      if (error) throw new Error(error.message);
+      const detail = await this.getOrderDetail(orderId);
+      if (!detail) throw new Error("Order not found.");
+      return detail;
+    }
+
+    return localDb.updateOrderDeliveryCharge(orderId, clean, userId);
+  },
+
+  async deleteOrder(orderId: string, isOwner: boolean): Promise<void> {
+    if (isSupabaseConfigured()) {
+      const supabase = await createSupabaseServerClient();
+      const { data: existing, error: fetchErr } = await supabase!
+        .from("orders")
+        .select("id, status")
+        .eq("id", orderId)
+        .single();
+      if (fetchErr || !existing) throw new Error("Order not found.");
+
+      if (!isOwner && !["booked", "cancelled"].includes(existing.status)) {
+        throw new Error(
+          "FORBIDDEN: Only the Owner can delete orders once packed, delivered, or settled."
+        );
+      }
+
+      const { error } = await supabase!
+        .from("orders")
+        .delete()
+        .eq("id", orderId);
+      if (error) throw new Error(error.message);
+      return;
+    }
+
+    localDb.deleteOrder(orderId, isOwner);
   },
 
   async toggleOrderItemStatus(input: {

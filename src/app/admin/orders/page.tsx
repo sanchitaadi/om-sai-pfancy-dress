@@ -9,7 +9,7 @@ export default async function AdminOrdersPage({
 }: {
   searchParams: Promise<{ filter?: string }>;
 }) {
-  await requireAuth();
+  const profile = await requireAuth();
   const params = await searchParams;
   const orders = await repo.listOrders();
 
@@ -17,6 +17,7 @@ export default async function AdminOrdersPage({
     <OrdersListClient
       initialOrders={orders}
       initialFilter={params.filter || "all"}
+      userRole={profile.role}
     />
   );
 }

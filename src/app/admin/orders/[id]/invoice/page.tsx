@@ -31,6 +31,7 @@ export default async function OrderInvoicePage({
   if (!order) notFound();
 
   const isSchool = order.customer_type === "school";
+  const deliveryCharge = Number(order.delivery_charge ?? 0);
   const showDeposit = !isSchool || order.deposit_required > 0;
   const groupNameById = new Map(
     (order.groups ?? []).map((g) => [
@@ -38,7 +39,10 @@ export default async function OrderInvoicePage({
       g.teacher_name ? `${g.group_name} (${g.teacher_name})` : g.group_name,
     ])
   );
-  const grandTotal = Number(order.total_rent) + (showDeposit ? Number(order.deposit_required) : 0);
+  const grandTotal =
+    Number(order.total_rent) +
+    deliveryCharge +
+    (showDeposit ? Number(order.deposit_required) : 0);
 
   return (
     <div className="mx-auto max-w-4xl space-y-4">
@@ -253,6 +257,14 @@ export default async function OrderInvoicePage({
               <span>Rent / Costume Charges</span>
               <span className="font-mono-num">{formatINR(order.total_rent)}</span>
             </div>
+            {(isSchool || deliveryCharge > 0) && (
+              <div className="flex justify-between">
+                <span className="text-slate-600">Delivery Charges</span>
+                <span className="font-mono-num">
+                  {formatINR(deliveryCharge)}
+                </span>
+              </div>
+            )}
             {showDeposit ? (
               <div className="flex justify-between">
                 <span className="text-slate-600">Security Deposit</span>

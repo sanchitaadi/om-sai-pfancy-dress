@@ -151,6 +151,9 @@ export function NewOrderFormClient({
   const [discountAmount, setDiscountAmount] = useState(
     Number(existingOrder?.discount_amount ?? 0)
   );
+  const [deliveryCharge, setDeliveryCharge] = useState(
+    Number(existingOrder?.delivery_charge ?? 0)
+  );
   const [customDeposit, setCustomDeposit] = useState<number | null>(
     existingOrder && existingOrder.customer_type === "individual"
       ? Number(existingOrder.deposit_required)
@@ -216,7 +219,11 @@ export function NewOrderFormClient({
         ? Math.max(0, customDeposit)
         : autoDepositRequired;
 
-  const grandTotalAmount = netRentOrPurchase + effectiveDeposit;
+  const effectiveDeliveryCharge =
+    customerType === "school" ? Math.max(0, Number(deliveryCharge) || 0) : 0;
+
+  const grandTotalAmount =
+    netRentOrPurchase + effectiveDeliveryCharge + effectiveDeposit;
 
   const alreadyCollected = existingOrder
     ? Number(existingOrder.financials.total_collected)
@@ -408,6 +415,7 @@ export function NewOrderFormClient({
             return_date: returnDate,
             fulfillment_method: fulfillmentMethod,
             discount_amount: Number(discountAmount) || 0,
+            delivery_charge: effectiveDeliveryCharge,
             deposit_override:
               customerType === "school" ? 0 : effectiveDeposit,
             groups: payloadGroups,
@@ -460,6 +468,7 @@ export function NewOrderFormClient({
           fulfillment_method: fulfillmentMethod,
           initial_status: action === "delivered" ? "delivered" : "booked",
           discount_amount: Number(discountAmount) || 0,
+          delivery_charge: effectiveDeliveryCharge,
           deposit_override: customerType === "school" ? 0 : effectiveDeposit,
           advance_paid: advancePaid,
           deposit_paid: depositPaid,
@@ -789,6 +798,17 @@ export function NewOrderFormClient({
                 </span>
               </div>
 
+              {customerType === "school" && (
+                <div className="flex justify-between">
+                  <span className="font-sans text-slate-600">
+                    Delivery Charges
+                  </span>
+                  <span className="font-semibold text-peacock-900">
+                    {formatINR(effectiveDeliveryCharge)}
+                  </span>
+                </div>
+              )}
+
               {customerType === "individual" && (
                 <div className="flex justify-between">
                   <span className="font-sans text-slate-600">
@@ -841,6 +861,23 @@ export function NewOrderFormClient({
                   className="w-full rounded-xl border border-ivory-300 bg-ivory-50 px-3 py-2 font-mono-num text-sm"
                 />
               </div>
+
+              {customerType === "school" && (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-peacock-900">
+                    Delivery Charges (₹) — School
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="50"
+                    value={deliveryCharge}
+                    onChange={(e) => setDeliveryCharge(Number(e.target.value))}
+                    placeholder="0"
+                    className="w-full rounded-xl border border-ivory-300 bg-ivory-50 px-3 py-2 font-mono-num text-sm"
+                  />
+                </div>
+              )}
 
               {customerType === "individual" && (
                 <div>

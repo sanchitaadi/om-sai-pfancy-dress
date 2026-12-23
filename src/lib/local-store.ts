@@ -1629,6 +1629,24 @@ export const localDb = {
     return c;
   },
 
+  deleteCostume(id: string): { mode: "deleted" | "archived" } {
+    const db = readDb();
+    const used = db.order_items.some((i) => i.costume_id === id);
+    if (!used) {
+      db.costumes = db.costumes.filter((c) => c.id !== id);
+      writeDb(db);
+      return { mode: "deleted" };
+    }
+    const c = db.costumes.find((x) => x.id === id);
+    if (c) {
+      c.is_active = false;
+      c.is_featured = false;
+      c.updated_at = new Date().toISOString();
+    }
+    writeDb(db);
+    return { mode: "archived" };
+  },
+
   // ---------------- ORDERS & CONCURRENCY-SAFE BOOKING ----------------
   listOrders(): OrderListItem[] {
     const db = readDb();
@@ -1710,6 +1728,7 @@ export const localDb = {
     fulfillment_method: FulfillmentMethod;
     initial_status?: "booked" | "delivered";
     discount_amount?: number;
+    delivery_charge?: number;
     deposit_override?: number | null;
     advance_paid?: number;
     deposit_paid?: number;
@@ -1833,6 +1852,7 @@ export const localDb = {
         subtotal_rent: subtotalRent,
         discount_amount: discount,
         total_rent: totalRent,
+        delivery_charge: Math.max(0, Number(input.delivery_charge ?? 0)),
         deposit_required: depositRequired,
         advance_paid: advancePaid,
         deposit_paid: depositPaid,
@@ -2008,6 +2028,7 @@ export const localDb = {
     return_date: string;
     fulfillment_method: FulfillmentMethod;
     discount_amount?: number;
+    delivery_charge?: number;
     deposit_override?: number | null;
     groups?: Array<{
       id?: string | null;
@@ -2190,6 +2211,9 @@ export const localDb = {
       order.subtotal_rent = subtotalRent;
       order.discount_amount = Math.max(0, input.discount_amount ?? 0);
       order.total_rent = Math.max(0, subtotalRent - order.discount_amount);
+      if (input.delivery_charge !== undefined) {
+        order.delivery_charge = Math.max(0, Number(input.delivery_charge) || 0);
+      }
       order.deposit_required = depositRequired;
       order.updated_by = input.user_id;
       order.updated_at = now;
@@ -2308,6 +2332,41 @@ export const localDb = {
     );
     writeDb(db);
     return this.getOrderDetail(orderId)!;
+  },
+
+  updateOrderDeliveryCharge(
+    orderId: string,
+    deliveryCharge: number,
+    userId: string
+  ): OrderDetail {
+    const db = readDb();
+    const order = db.orders.find((o) => o.id === orderId);
+    if (!order) throw new Error("Order not found.");
+    order.delivery_charge = Math.max(0, Number(deliveryCharge) || 0);
+    order.updated_by = userId;
+    order.updated_at = new Date().toISOString();
+    writeDb(db);
+    return this.getOrderDetail(orderId)!;
+  },
+
+  deleteOrder(orderId: string, isOwner: boolean): void {
+    const db = readDb();
+    const order = db.orders.find((o) => o.id === orderId);
+    if (!order) throw new Error("Order not found.");
+    if (!isOwner && !["booked", "cancelled"].includes(order.status)) {
+      throw new Error(
+        "FORBIDDEN: Only the Owner can delete orders once packed, delivered, or settled."
+      );
+    }
+    db.orders = db.orders.filter((o) => o.id !== orderId);
+    db.order_groups = (db.order_groups ?? []).filter((g) => g.order_id !== orderId);
+    db.order_items = db.order_items.filter((i) => i.order_id !== orderId);
+    db.order_status_history = db.order_status_history.filter((h) => h.order_id !== orderId);
+    db.order_payments = db.order_payments.filter((p) => p.order_id !== orderId);
+    db.tracking_links = db.tracking_links.filter((l) => l.order_id !== orderId);
+    db.tracking_visits = db.tracking_visits.filter((v) => v.order_id !== orderId);
+    db.dashboard_notifications = db.dashboard_notifications.filter((n) => n.order_id !== orderId);
+    writeDb(db);
   },
 
   transitionOrderStatus(input: {

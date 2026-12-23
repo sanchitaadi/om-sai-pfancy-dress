@@ -18,6 +18,7 @@ const createOrderSchema = z.object({
   fulfillment_method: z.enum(["pickup", "delivery"]).default("pickup"),
   initial_status: z.enum(["booked", "delivered"]).optional().default("booked"),
   discount_amount: z.number().min(0).max(500000).optional().default(0),
+  delivery_charge: z.number().min(0).max(500000).optional().default(0),
   deposit_override: z.number().min(0).max(500000).optional().nullable(),
   advance_paid: z.number().min(0).max(500000).optional().default(0),
   deposit_paid: z.number().min(0).max(500000).optional().default(0),

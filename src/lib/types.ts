@@ -159,6 +159,7 @@ export interface Order {
   subtotal_rent: number;
   discount_amount: number;
   total_rent: number;
+  delivery_charge?: number;
   deposit_required: number;
   advance_paid: number;
   deposit_paid: number;

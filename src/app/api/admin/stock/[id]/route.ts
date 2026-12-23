@@ -102,3 +102,22 @@ export async function PATCH(
     );
   }
 }
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const auth = await requireApiAuth();
+  if (auth.error) return auth.error;
+
+  try {
+    const { id } = await context.params;
+    const result = await repo.deleteCostume(id, auth.profile.role === "owner");
+    return NextResponse.json({ ok: true, mode: result.mode, id });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to delete costume." },
+      { status: 400 }
+    );
+  }
+}

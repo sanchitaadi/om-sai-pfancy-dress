@@ -16,6 +16,7 @@ const updateOrderSchema = z.object({
   return_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid return date."),
   fulfillment_method: z.enum(["pickup", "delivery"]).default("pickup"),
   discount_amount: z.number().min(0).max(500000).optional().default(0),
+  delivery_charge: z.number().min(0).max(500000).optional(),
   deposit_override: z.number().min(0).max(500000).optional().nullable(),
   groups: z
     .array(
@@ -100,6 +101,28 @@ export async function PATCH(
         code: isStockConflict ? "INSUFFICIENT_STOCK" : "ORDER_UPDATE_ERROR",
       },
       { status: isStockConflict ? 409 : 400 }
+    );
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const auth = await requireApiAuth();
+  if (auth.error) return auth.error;
+
+  try {
+    const { id } = await context.params;
+    await repo.deleteOrder(id, auth.profile.role === "owner");
+    return NextResponse.json({ deleted: true, id });
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Could not delete order.";
+    const isForbidden = message.includes("FORBIDDEN");
+    return NextResponse.json(
+      { error: message.replace(/^FORBIDDEN:\s*/, "") },
+      { status: isForbidden ? 403 : 400 }
     );
   }
 }
